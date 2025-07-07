@@ -362,8 +362,8 @@ func TestForMe(t *testing.T) {
 	reg, _ := therm.ExtendedHeatIndex()
 
 	fmt.Println(reg)
-	AverageCoreMass = 83.6
-	AverageHeight = 1.76
+	averageBodyMass = 83.6
+	averageBodyHeight = 1.76
 
 	adj, _ := therm.ExtendedHeatIndex()
 	fmt.Println(adj)
