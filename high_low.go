@@ -2,7 +2,7 @@ package temperature
 
 import "time"
 
-// HighLow contains a high and low temperature
+// HighLow contains a high and low temperature.
 type HighLow struct {
 	High *Temperature
 	Low  *Temperature
@@ -15,10 +15,10 @@ func NewHighLow() *HighLow {
 	}
 }
 
-// TimeMap is a map of temperatures over time
+// TimeMap is a map of temperatures over time.
 type TimeMap map[time.Time]*Temperature
 
-// HighLow Creates a HighLow from a TimeMap
+// HighLow Creates a HighLow from a TimeMap.
 func (tm TimeMap) HighLow() *HighLow {
 	hl := NewHighLow()
 	for _, t := range tm {

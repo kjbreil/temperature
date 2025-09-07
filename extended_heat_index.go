@@ -1,7 +1,7 @@
 package temperature
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"reflect"
 )
@@ -21,10 +21,10 @@ import (
 // - Clothing fraction (φ) - fraction of skin covered by clothing
 // - Skin resistance (Rs) - related to blood flow controlling heat/mass transfer
 // - Fabric resistance (Rf) - proportional to clothing thickness
-// - Various boundary layer resistances for heat and mass transfer
+// - Various boundary layer resistances for heat and mass transfer.
 func (t *Thermal) ExtendedHeatIndex() (*Temperature, error) {
 	if t.options.RelativeHumidity == nil {
-		return nil, fmt.Errorf("relative humidity needed for extended heat index calculation")
+		return nil, errors.New("relative humidity needed for extended heat index calculation")
 	}
 
 	// Convert relative humidity from percentage to fraction
@@ -54,83 +54,83 @@ func (t *Thermal) ExtendedHeatIndex() (*Temperature, error) {
 	return Kelvin(heatIndexTemperature), nil
 }
 
-// Physical constants for thermodynamic calculations
+// Physical constants for thermodynamic calculations.
 const (
-	// Triple point temperature (K) - temperature where all three phases coexist
+	// Triple point temperature (K) - temperature where all three phases coexist.
 	triplePointTemperature = 273.16
 
-	// Triple point pressure (Pa) - pressure at the triple point
+	// Triple point pressure (Pa) - pressure at the triple point.
 	triplePointPressure = 611.65
 
-	// Latent heat of vaporization at triple point (J/kg)
+	// Latent heat of vaporization at triple point (J/kg).
 	latentHeatVaporization = 2374000.0
 
-	// Latent heat of sublimation at triple point (J/kg)
+	// Latent heat of sublimation at triple point (J/kg).
 	latentHeatSublimation = 333700.0
 
-	// Specific gas constant for dry air (J/(kg·K))
+	// Specific gas constant for dry air (J/(kg·K)).
 	gasConstantDryAir = 287.04
 
-	// Specific gas constant for water vapor (J/(kg·K))
+	// Specific gas constant for water vapor (J/(kg·K)).
 	gasConstantWaterVapor = 461.0
 
-	// Specific heat capacity of dry air at constant volume (J/(kg·K))
+	// Specific heat capacity of dry air at constant volume (J/(kg·K)).
 	specificHeatDryAirConstantVolume = 719.0
 
-	// Specific heat capacity of water vapor at constant volume (J/(kg·K))
+	// Specific heat capacity of water vapor at constant volume (J/(kg·K)).
 	specificHeatWaterVaporConstantVolume = 1418.0
 
-	// Specific heat capacity of liquid water at constant volume (J/(kg·K))
+	// Specific heat capacity of liquid water at constant volume (J/(kg·K)).
 	specificHeatLiquidWaterConstantVolume = 4119.0
 
-	// Specific heat capacity of solid ice at constant volume (J/(kg·K))
+	// Specific heat capacity of solid ice at constant volume (J/(kg·K)).
 	specificHeatIceConstantVolume = 1861.0
 
-	// Specific heat capacity of dry air at constant pressure (J/(kg·K))
+	// Specific heat capacity of dry air at constant pressure (J/(kg·K)).
 	specificHeatDryAirConstantPressure = specificHeatDryAirConstantVolume + gasConstantDryAir
 
-	// Specific heat capacity of water vapor at constant pressure (J/(kg·K))
+	// Specific heat capacity of water vapor at constant pressure (J/(kg·K)).
 	specificHeatWaterVaporConstantPressure = specificHeatWaterVaporConstantVolume + gasConstantWaterVapor
 
-	// Lewis number for heat and mass transfer (dimensionless)
+	// Lewis number for heat and mass transfer (dimensionless).
 	lewisNumber = 124.0
 
 	// Effective relative humidity of saline solution (dimensionless)
-	// Represents the reduced water activity due to salt in human sweat
+	// Represents the reduced water activity due to salt in human sweat.
 	effectiveRelativeHumiditySaline = 0.9
 
-	// Normal human core temperature (K)
+	// Normal human core temperature (K).
 	coreTemperature = 310.0
 )
 
-// Numerical solution parameters
+// Numerical solution parameters.
 const (
-	// Maximum iterations for numerical root finding
+	// Maximum iterations for numerical root finding.
 	maxIterations = 100
 )
 
-// Human physiological parameters
+// Human physiological parameters.
 var (
 	// Metabolic rate per unit skin area for walking (W/m²)
-	// Represents the heat production rate of the human body during moderate activity
+	// Represents the heat production rate of the human body during moderate activity.
 	metabolicRatePerSkinArea = 180.0
 
 	// Average human body mass (kg)
-	// Used for calculating body surface area and heat capacity
+	// Used for calculating body surface area and heat capacity.
 	averageBodyMass = 83.6
 
 	// Average human height (m)
-	// Used for calculating body surface area using the DuBois formula
+	// Used for calculating body surface area using the DuBois formula.
 	averageBodyHeight = 1.69
 
 	// Core vapor pressure (Pa)
-	// Vapor pressure at core temperature modified by saline effect
+	// Vapor pressure at core temperature modified by saline effect.
 	coreVaporPressure = effectiveRelativeHumiditySaline * saturatedVaporPressure(coreTemperature)
 )
 
 // saturatedVaporPressure calculates the saturated vapor pressure at temperature T
 // using the Clausius-Clapeyron equation with temperature-dependent heat capacity
-// Returns saturated vapor pressure in Pa
+// Returns saturated vapor pressure in Pa.
 func saturatedVaporPressure(temperature float64) float64 {
 	if temperature == 0 {
 		return 0.0
@@ -149,7 +149,7 @@ func saturatedVaporPressure(temperature float64) float64 {
 
 // latentHeatOfEvaporation calculates the latent heat of evaporation at temperature T
 // Accounts for temperature dependence of the latent heat
-// Returns latent heat in J/kg
+// Returns latent heat in J/kg.
 func latentHeatOfEvaporation(temperature float64) float64 {
 	return latentHeatVaporization +
 		(specificHeatWaterVaporConstantVolume-specificHeatLiquidWaterConstantVolume)*(temperature-triplePointTemperature) +
@@ -158,7 +158,7 @@ func latentHeatOfEvaporation(temperature float64) float64 {
 
 // respiratoryHeatLoss calculates the heat loss through respiration
 // Based on the enthalpy difference between inspired and expired air
-// Returns heat loss in W/m²
+// Returns heat loss in W/m².
 func respiratoryHeatLoss(ambientTemperature float64, ambientVaporPressure float64) float64 {
 	// Standard atmospheric pressure (Pa)
 	standardAtmosphericPressure := 101300.0
@@ -174,7 +174,7 @@ func respiratoryHeatLoss(ambientTemperature float64, ambientVaporPressure float6
 
 // skinMassTransferResistance calculates the mass transfer resistance at the skin surface
 // This is related to the skin's ability to transport water vapor
-// Returns mass transfer resistance in s/m
+// Returns mass transfer resistance in s/m.
 func skinMassTransferResistance(skinHeatResistance float64) float64 {
 	// Special case for standard skin resistance value
 	if reflect.DeepEqual(skinHeatResistance, 0.0387) {
@@ -187,7 +187,7 @@ func skinMassTransferResistance(skinHeatResistance float64) float64 {
 
 // exposedSkinAirResistance calculates the thermal resistance of the air boundary layer
 // in contact with exposed skin (used in physiological regions II and III)
-// Returns thermal resistance in K·m²/W
+// Returns thermal resistance in K·m²/W.
 func exposedSkinAirResistance(skinTemperature, ambientTemperature float64) float64 {
 	// Convective heat transfer coefficient for exposed skin (W/(m²·K))
 	convectiveHeatTransferCoefficient := 17.4
@@ -202,7 +202,7 @@ func exposedSkinAirResistance(skinTemperature, ambientTemperature float64) float
 
 // clothedSkinAirResistance calculates the thermal resistance of the air boundary layer
 // in contact with clothing (used in physiological regions II and III)
-// Returns thermal resistance in K·m²/W
+// Returns thermal resistance in K·m²/W.
 func clothedSkinAirResistance(fabricTemperature, ambientTemperature float64) float64 {
 	// Convective heat transfer coefficient for clothed skin (W/(m²·K))
 	// Lower than exposed skin due to reduced air movement
@@ -218,7 +218,7 @@ func clothedSkinAirResistance(fabricTemperature, ambientTemperature float64) flo
 
 // unclothedSkinAirResistance calculates the thermal resistance of the air boundary layer
 // in contact with exposed skin in extreme conditions (used in physiological regions IV and V)
-// Returns thermal resistance in K·m²/W
+// Returns thermal resistance in K·m²/W.
 func unclothedSkinAirResistance(skinTemperature, ambientTemperature float64) float64 {
 	// Convective heat transfer coefficient for unclothed skin in extreme conditions (W/(m²·K))
 	// Intermediate value between clothed and normal exposed skin
@@ -233,10 +233,9 @@ func unclothedSkinAirResistance(skinTemperature, ambientTemperature float64) flo
 
 // calculateThermalResistance computes the combined convective and radiative thermal resistance
 // Uses the linearized radiation heat transfer coefficient
-// Returns thermal resistance in K·m²/W
+// Returns thermal resistance in K·m²/W.
 func calculateThermalResistance(surfaceTemperature, ambientTemperature,
 	convectiveCoefficient, radiationViewFactor float64) float64 {
-
 	// Stefan-Boltzmann constant (W/(m²·K⁴))
 	stefanBoltzmannConstant := 5.67e-08
 
@@ -247,7 +246,7 @@ func calculateThermalResistance(surfaceTemperature, ambientTemperature,
 	// Linearized radiation heat transfer coefficient (W/(m²·K))
 	// Approximates radiation heat transfer as linear in temperature difference
 	radiationHeatTransferCoefficient := skinEmissivity * radiationViewFactor *
-		stefanBoltzmannConstant * (math.Pow(surfaceTemperature, 2) + math.Pow(ambientTemperature, 2)) *
+		stefanBoltzmannConstant * (surfaceTemperature*surfaceTemperature + ambientTemperature*ambientTemperature) *
 		(surfaceTemperature + ambientTemperature)
 
 	// Combined heat transfer coefficient (convection + radiation)
@@ -258,7 +257,7 @@ func calculateThermalResistance(surfaceTemperature, ambientTemperature,
 }
 
 // PhysiologicalState represents the human body's physiological response to environmental conditions
-// Each field corresponds to a variable that the body can adjust to maintain thermal equilibrium
+// Each field corresponds to a variable that the body can adjust to maintain thermal equilibrium.
 type PhysiologicalState struct {
 	// regionName identifies which physiological region the body is operating in
 	// Possible values: "phi", "Rf", "Rs", "Rs*", "dTcdt"
@@ -384,7 +383,10 @@ func findEquilibriumVariable(ambientTemperature float64, relativeHumidityFractio
 		}
 
 		// Calculate required fabric resistance
-		fabricResistance = clothedSkinAirResistance(fabricTemperature, ambientTemperature) * (effectiveSkinTemperature - fabricTemperature) / (fabricTemperature - ambientTemperature)
+		fabricResistance = clothedSkinAirResistance(
+			fabricTemperature,
+			ambientTemperature,
+		) * (effectiveSkinTemperature - fabricTemperature) / (fabricTemperature - ambientTemperature)
 		return PhysiologicalState{
 			regionName:          "Rf",
 			clothingFraction:    clothingFraction,
@@ -417,7 +419,9 @@ func findEquilibriumVariable(ambientTemperature float64, relativeHumidityFractio
 			regionName = "Rs"
 
 			// Check if skin vapor pressure exceeds saline saturation limit
-			skinVaporPressure := coreVaporPressure - (coreVaporPressure-ambientVaporPressure)*skinMassTransferResistance(skinResistance)/(skinMassTransferResistance(skinResistance)+unclothedMassTransferResistance)
+			skinVaporPressure := coreVaporPressure - (coreVaporPressure-ambientVaporPressure)*skinMassTransferResistance(
+				skinResistance,
+			)/(skinMassTransferResistance(skinResistance)+unclothedMassTransferResistance)
 			if skinVaporPressure > effectiveRelativeHumiditySaline*saturatedVaporPressure(skinTemperature) {
 				// Region IV: Skin vapor pressure limited by saline saturation
 				skinTemperature, err = numericalSolve(func(skinTemp float64) (float64, error) {
@@ -471,7 +475,10 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	case "Rf":
 		// Region II: Find temperature where fabric resistance matches target
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumVariable(temperature, minimum(1.0, referenceVaporPressure/saturatedVaporPressure(temperature)))
+			state, err := findEquilibriumVariable(
+				temperature,
+				minimum(1.0, referenceVaporPressure/saturatedVaporPressure(temperature)),
+			)
 			return state.fabricResistance - physiologicalState.fabricResistance, err
 		}, 230.0, 300.0, temperatureTolerance, maxIterations)
 		if err != nil {
@@ -481,7 +488,10 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	case "Rs", "Rs*":
 		// Region III/IV: Find temperature where skin resistance matches target
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumVariable(temperature, referenceVaporPressure/saturatedVaporPressure(temperature))
+			state, err := findEquilibriumVariable(
+				temperature,
+				referenceVaporPressure/saturatedVaporPressure(temperature),
+			)
 			return state.skinResistance - physiologicalState.skinResistance, err
 		}, 295.0, 350.0, temperatureTolerance, maxIterations)
 		if err != nil {
@@ -491,7 +501,10 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	default:
 		// Region V: Find temperature where core temperature rate matches target
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumVariable(temperature, referenceVaporPressure/saturatedVaporPressure(temperature))
+			state, err := findEquilibriumVariable(
+				temperature,
+				referenceVaporPressure/saturatedVaporPressure(temperature),
+			)
 			return state.coreTemperatureRate - physiologicalState.coreTemperatureRate, err
 		}, 340.0, 1000.0, temperatureTolerance, maxIterations)
 		if err != nil {
@@ -501,7 +514,13 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	return heatIndexTemp, nil
 }
 
-func numericalSolve(f func(temperature float64) (float64, error), lowerBound float64, upperBound float64, tolerance float64, maxIterations int) (float64, error) {
+func numericalSolve(
+	f func(temperature float64) (float64, error),
+	lowerBound float64,
+	upperBound float64,
+	tolerance float64,
+	maxIterations int,
+) (float64, error) {
 	var err error
 	var functionValueLower, functionValueUpper, functionValueMid float64
 
@@ -517,7 +536,7 @@ func numericalSolve(f func(temperature float64) (float64, error), lowerBound flo
 
 	// Check that bounds bracket a root
 	if functionValueLower*functionValueUpper > 0.0 {
-		return 0, fmt.Errorf("initial bounds do not bracket a root in numerical solver")
+		return 0, errors.New("initial bounds do not bracket a root in numerical solver")
 	}
 
 	// Bisection method iteration
@@ -547,11 +566,11 @@ func numericalSolve(f func(temperature float64) (float64, error), lowerBound flo
 
 		// Check for maximum iterations
 		if iteration == maxIterations-1 {
-			return 0, fmt.Errorf("maximum iterations reached in numerical solver")
+			return 0, errors.New("maximum iterations reached in numerical solver")
 		}
 	}
 
-	return 0, fmt.Errorf("numerical solver failed to converge")
+	return 0, errors.New("numerical solver failed to converge")
 }
 
 func maximum(left, right float64) float64 {

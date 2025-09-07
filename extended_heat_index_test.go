@@ -343,7 +343,6 @@ func TestThermal_ExtendedHeatIndex(t1 *testing.T) {
 	}
 	for _, tt := range tests {
 		t1.Run(tt.name, func(t1 *testing.T) {
-
 			t := NewThermal(Kelvin(tt.args.Kelvin)).Humidity(tt.args.Humidity)
 			got, err := t.ExtendedHeatIndex()
 			if (err != nil) != tt.wantErr {
@@ -367,7 +366,6 @@ func TestForMe(t *testing.T) {
 
 	adj, _ := therm.ExtendedHeatIndex()
 	fmt.Println(adj)
-
 }
 
 func Benchmark(b *testing.B) {

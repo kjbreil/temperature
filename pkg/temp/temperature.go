@@ -51,7 +51,7 @@ func (t Temp) GreaterThan(c Temp) bool {
 }
 
 // PressureSaturation calculates vapour pressure of water at different temperatures
-// Requires the air temperature only
+// Requires the air temperature only.
 func (t *Temp) PressureSaturation() float64 {
 	unroundedKelvin := t.Celsius + 273.15
 	c1 := -5674.5359
@@ -68,10 +68,16 @@ func (t *Temp) PressureSaturation() float64 {
 	c12 := -0.14452093 * math.Pow(10, -7)
 	c13 := 6.5459673
 
-	preExp := c8/unroundedKelvin + c9 + unroundedKelvin*(c10+unroundedKelvin*(c11+unroundedKelvin*c12)) + c13*math.Log(unroundedKelvin)
+	preExp := c8/unroundedKelvin + c9 + unroundedKelvin*(c10+unroundedKelvin*(c11+unroundedKelvin*c12)) + c13*math.Log(
+		unroundedKelvin,
+	)
 	pascals := math.Exp(preExp)
 	if unroundedKelvin < 273.15 {
-		pascals = math.Exp(c1/unroundedKelvin + c2 + unroundedKelvin*(c3+unroundedKelvin*(c4+t.Kelvin*(c5+c6*unroundedKelvin))) + c7*math.Log(unroundedKelvin))
+		pascals = math.Exp(
+			c1/unroundedKelvin + c2 + unroundedKelvin*(c3+unroundedKelvin*(c4+t.Kelvin*(c5+c6*unroundedKelvin))) + c7*math.Log(
+				unroundedKelvin,
+			),
+		)
 	}
 
 	return unit.Round(pascals)

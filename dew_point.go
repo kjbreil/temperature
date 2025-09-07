@@ -1,7 +1,7 @@
 package temperature
 
 import (
-	"fmt"
+	"errors"
 	"math"
 )
 
@@ -9,7 +9,7 @@ import (
 // http://wahiduddin.net/calc/density_algorithms.htm
 func (t *Thermal) DewPoint() (float64, error) {
 	if t.options.RelativeHumidity == nil {
-		return 0, fmt.Errorf("relative humidity needed for dew point")
+		return 0, errors.New("relative humidity needed for dew point")
 	}
 	a0 := 373.15 / (273.15 + t.Temperature.Celsius)
 

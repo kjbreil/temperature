@@ -345,7 +345,6 @@ func TestThermal_ExtendedHeatIndex(t1 *testing.T) {
 	}
 	for _, tt := range tests {
 		t1.Run(tt.name, func(t1 *testing.T) {
-
 			got, err := ExtendedHeatIndex(temp.Kelvin(tt.args.Kelvin), tt.args.Humidity)
 			if (err != nil) != tt.wantErr {
 				t1.Errorf("ExtendedHeatIndex() error = %v, wantErr %v", err, tt.wantErr)

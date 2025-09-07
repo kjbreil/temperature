@@ -1,7 +1,7 @@
 package temperature
 
 import (
-	"fmt"
+	"errors"
 	"math"
 )
 
@@ -9,7 +9,7 @@ import (
 // wind velocity is taken into account but for indoor 0.0 fits well
 // Closely matches Steadman 1994 and works well for indoor temperatures
 // http://www.bom.gov.au/info/thermal_stress/
-// If airspeed is not set assumes still air
+// If airspeed is not set assumes still air.
 func (t *Thermal) ApparentTemperature() (*Temperature, error) {
 	var relativeAirSpeed float64
 	if t.options.RelativeAirSpeed != nil {
@@ -29,7 +29,7 @@ func (t *Thermal) ApparentTemperature() (*Temperature, error) {
 }
 
 // PressureVapor partial pressure of water vapor in moist air
-// If humidity has not been set assumes a 50% humidity
+// If humidity has not been set assumes a 50% humidity.
 func (t *Thermal) PressureVapor() float64 {
 	if t.options.RelativeHumidity == nil || *t.options.RelativeHumidity == 0.0 {
 		*t.options.RelativeHumidity = 50.0
@@ -43,10 +43,14 @@ func (t *Thermal) PressureVapor() float64 {
 // related to the dew point rather than relative humidity.
 func (t *Thermal) Humidex() (*Temperature, error) {
 	if t.options.RelativeHumidity == nil {
-		return nil, fmt.Errorf("relative humidity needed for humidex")
+		return nil, errors.New("relative humidity needed for humidex")
 	}
 
-	hd := t.Temperature.Celsius + float64(5)/float64(9)*(6.112*math.Pow(10, 7.5*float64(t.Temperature.Celsius)/(237.7+float64(t.Temperature.Celsius)))**t.options.RelativeHumidity/float64(100)-10)
+	hd := t.Temperature.Celsius + float64(
+		5,
+	)/float64(
+		9,
+	)*(6.112*math.Pow(10, 7.5*float64(t.Temperature.Celsius)/(237.7+float64(t.Temperature.Celsius)))**t.options.RelativeHumidity/float64(100)-10)
 
 	return Celsius(hd), nil
 }
@@ -54,10 +58,12 @@ func (t *Thermal) Humidex() (*Temperature, error) {
 // Net calculates the Normal Effective Temperature from Missenard (1993) equation.
 func (t *Thermal) Net() (*Temperature, error) {
 	if t.options.RelativeHumidity == nil {
-		return nil, fmt.Errorf("relative humidity needed for humidex")
+		return nil, errors.New("relative humidity needed for humidex")
 	}
 	v := 0.0
 	frac := 1.0 / (1.76 + 1.4*math.Pow(v, 0.75))
-	n := round(37 - (37-t.Temperature.Celsius)/(0.68-0.0014**t.options.RelativeHumidity+frac) - 0.29*t.Temperature.Celsius*(1-0.01**t.options.RelativeHumidity))
+	n := round(
+		37 - (37-t.Temperature.Celsius)/(0.68-0.0014**t.options.RelativeHumidity+frac) - 0.29*t.Temperature.Celsius*(1-0.01**t.options.RelativeHumidity),
+	)
 	return Celsius(n), nil
 }
