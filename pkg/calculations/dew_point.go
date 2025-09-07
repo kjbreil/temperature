@@ -6,7 +6,7 @@ import (
 	"github.com/kjbreil/temperature/pkg/temp"
 )
 
-func DewPoint(temperature temp.Temp, relativeHumidity float64) float64 {
+func DewPoint(temperature temp.Temp, relativeHumidity float64) temp.Temp {
 	a0 := 373.15 / (273.15 + temperature.Celsius)
 
 	sum := -7.90298 * (a0 - 1)
@@ -18,5 +18,5 @@ func DewPoint(temperature temp.Temp, relativeHumidity float64) float64 {
 	td := math.Log(vp / 0.61078)
 	td = (241.88 * td) / (17.558 - td)
 
-	return (td * 9 / 5) + 32
+	return temp.Celsius(td)
 }

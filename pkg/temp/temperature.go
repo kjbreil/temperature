@@ -12,41 +12,41 @@ type Temp struct {
 	Kelvin     float64
 }
 
-func Fahrenheit(f float64) *Temp {
-	return &Temp{
+func Fahrenheit(f float64) Temp {
+	return Temp{
 		Fahrenheit: unit.Round(f),
 		Celsius:    unit.FahrenheitToCelsius(f),
 		Kelvin:     unit.FahrenheitToKelvin(f),
 	}
 }
-func Celsius(c float64) *Temp {
-	return &Temp{
+func Celsius(c float64) Temp {
+	return Temp{
 		Fahrenheit: unit.CelsiusToFahrenheit(c),
 		Celsius:    unit.Round(c),
 		Kelvin:     unit.CelsiusToKelvin(c),
 	}
 }
-func Kelvin(k float64) *Temp {
-	return &Temp{
+func Kelvin(k float64) Temp {
+	return Temp{
 		Fahrenheit: unit.KelvinToFahrenheit(k),
 		Celsius:    unit.KelvinToCelsius(k),
 		Kelvin:     unit.Round(k),
 	}
 }
 
-func MinTemperature() *Temp {
+func MinTemperature() Temp {
 	return Kelvin(0)
 }
 
-func MaxTemperature() *Temp {
+func MaxTemperature() Temp {
 	return Kelvin(math.Pow(10, 32))
 }
 
-func (t *Temp) LessThan(c *Temp) bool {
+func (t Temp) LessThan(c Temp) bool {
 	return t.Kelvin < c.Kelvin
 }
 
-func (t *Temp) GreaterThan(c *Temp) bool {
+func (t Temp) GreaterThan(c Temp) bool {
 	return t.Kelvin > c.Kelvin
 }
 
