@@ -134,6 +134,17 @@ var (
 // saturatedVaporPressure calculates the saturated vapor pressure at temperature T
 // using the Clausius-Clapeyron equation with temperature-dependent heat capacity
 // Returns saturated vapor pressure in Pa.
+//
+// Plain English explanation:
+//   - This function gives the pressure of water vapor that would be in equilibrium
+//     with liquid (or ice) water at a given temperature. It's the maximum amount
+//     of moisture air can hold at that temperature before condensation (or frost)
+//     forms. Scientists use this value to turn relative humidity into an absolute
+//     vapor pressure (how much water is actually in the air).
+//   - We treat temperatures below the water triple point (273.16 K) differently
+//     because water is solid (ice) there, so the formula includes the energy to
+//     sublimate ice. Above the triple point the formula uses the evaporation
+//     energy for liquid water.
 func saturatedVaporPressure(temperatureK float64) float64 {
 	if temperatureK == 0 {
 		return 0.0
@@ -153,6 +164,12 @@ func saturatedVaporPressure(temperatureK float64) float64 {
 // latentHeatOfEvaporation calculates the latent heat of evaporation at temperature T
 // Accounts for temperature dependence of the latent heat
 // Returns latent heat in J/kg.
+//
+// Plain English explanation:
+//   - Latent heat is the energy required to turn liquid water into vapor. This
+//     energy depends slightly on temperature, and we adjust the standard number
+//     to the current temperature. The value is used when converting between
+//     water mass flux and energy (heat) flux during evaporation and respiration.
 func latentHeatOfEvaporation(temperatureK float64) float64 {
 	return latentHeatVaporization +
 		(specificHeatWaterVaporConstantVolume-specificHeatLiquidWaterConstantVolume)*(temperatureK-triplePointTempK) +
@@ -162,6 +179,15 @@ func latentHeatOfEvaporation(temperatureK float64) float64 {
 // respiratoryHeatLoss calculates the heat loss through respiration
 // Based on the enthalpy difference between inspired and expired air
 // Returns heat loss in W/m².
+//
+// Plain English explanation:
+//   - When we breathe, we inhale air that is typically cooler and drier than our
+//     body. As that air is warmed and humidified inside the lungs, some metabolic
+//     heat is lost. This function estimates that loss per square meter of skin.
+//   - The formula combines two effects: warming the inhaled air (sensible heat)
+//     and evaporating water into it (latent heat). We multiply by a small
+//     efficiency factor to represent that only a fraction of metabolic heat is
+//     lost this way.
 func respiratoryHeatLoss(ambientTempK float64, ambientVaporPressurePa float64) float64 {
 	// Standard atmospheric pressure (Pa)
 	standardAtmosphericPressurePa := 101300.0
@@ -178,6 +204,15 @@ func respiratoryHeatLoss(ambientTempK float64, ambientVaporPressurePa float64) f
 // skinMassTransferResistance calculates the mass transfer resistance at the skin surface
 // This is related to the skin's ability to transport water vapor
 // Returns mass transfer resistance in s/m.
+//
+// Plain English explanation:
+//   - This function converts a thermal resistance (how hard it is for heat to
+//     leave the skin) into a mass-transfer resistance (how hard it is for water
+//     vapor to leave the skin). The two processes are related but not identical.
+//   - The code uses an empirical relationship (a physics-inspired fit) to map
+//     skin heat resistance into an effective vapor transport resistance. A
+//     special-case value is handled because that common value maps to a known
+//     standard mass-transfer coefficient.
 func skinMassTransferResistance(skinHeatResistanceK_M2_W float64) float64 {
 	// Special case for standard skin resistance value
 	if reflect.DeepEqual(skinHeatResistanceK_M2_W, 0.0387) {
@@ -188,55 +223,17 @@ func skinMassTransferResistance(skinHeatResistanceK_M2_W float64) float64 {
 	return 600000000.0 * math.Pow(skinHeatResistanceK_M2_W, 5)
 }
 
-// exposedSkinAirResistance calculates the thermal resistance of the air boundary layer
-// in contact with exposed skin (used in physiological regions II and III)
-// Returns thermal resistance in K·m²/W.
-func exposedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
-	// Convective heat transfer coefficient for exposed skin (W/(m²·K))
-	convectiveHeatTransferCoefficient := 17.4
-
-	// Radiation view factor for exposed skin (dimensionless)
-	// Accounts for the fraction of radiation exchange with the environment
-	radiationViewFactor := 0.85
-
-	return calculateThermalResistance(skinTempK, ambientTempK,
-		convectiveHeatTransferCoefficient, radiationViewFactor)
-}
-
-// clothedSkinAirResistance calculates the thermal resistance of the air boundary layer
-// in contact with clothing (used in physiological regions II and III)
-// Returns thermal resistance in K·m²/W.
-func clothedSkinAirResistance(fabricTempK, ambientTempK float64) float64 {
-	// Convective heat transfer coefficient for clothed skin (W/(m²·K))
-	// Lower than exposed skin due to reduced air movement
-	convectiveHeatTransferCoefficient := 11.6
-
-	// Radiation view factor for clothed skin (dimensionless)
-	// Slightly lower than exposed skin due to clothing geometry
-	radiationViewFactor := 0.79
-
-	return calculateThermalResistance(fabricTempK, ambientTempK,
-		convectiveHeatTransferCoefficient, radiationViewFactor)
-}
-
-// unclothedSkinAirResistance calculates the thermal resistance of the air boundary layer
-// in contact with exposed skin in extreme conditions (used in physiological regions IV and V)
-// Returns thermal resistance in K·m²/W.
-func unclothedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
-	// Convective heat transfer coefficient for unclothed skin in extreme conditions (W/(m²·K))
-	// Intermediate value between clothed and normal exposed skin
-	convectiveHeatTransferCoefficient := 12.3
-
-	// Radiation view factor for unclothed skin (dimensionless)
-	radiationViewFactor := 0.8
-
-	return calculateThermalResistance(skinTempK, ambientTempK,
-		convectiveHeatTransferCoefficient, radiationViewFactor)
-}
-
 // calculateThermalResistance computes the combined convective and radiative thermal resistance
 // Uses the linearized radiation heat transfer coefficient
 // Returns thermal resistance in K·m²/W.
+//
+// Plain English explanation:
+//   - Heat leaves the skin (or clothing surface) by two main routes: convection
+//     (air flowing past the surface) and radiation (infrared emission). This
+//     function calculates the combined effect as a thermal resistance — a higher
+//     value means it's harder for heat to leave.
+//   - The code linearizes the radiation term so it can be added to the convection
+//     coefficient, returning the reciprocal as the resistance.
 func calculateThermalResistance(surfaceTempK, ambientTempK,
 	convectiveCoefficient, radiationViewFactor float64) float64 {
 	// Stefan-Boltzmann constant (W/(m²·K⁴))
@@ -316,6 +313,44 @@ type PhysiologicalState struct {
 	coreTempRateKS float64
 }
 
+// findEquilibriumState computes the physiological equilibrium for a human exposed to
+// a given ambient temperature and humidity. It returns a PhysiologicalState describing
+// how the body would respond (behaviorally and physiologically) to try to maintain
+// a stable core temperature.
+//
+// High-level, plain-English overview of what this function does:
+//   - The human body exchanges heat and moisture with the environment through
+//     several pathways: skin conduction/convection/radiation, evaporation (sweating),
+//     and respiration. The body can adjust some things to help regulate temperature:
+//     change how much skin is covered by clothing, alter blood flow to the skin (so
+//     called "skin resistance"), or pick clothing with different insulation.
+//   - This function builds simple but physically motivated equations for the heat
+//     and moisture balances at the skin and clothing surfaces and then solves those
+//     equations to find temperatures and resistances where the net heat flux is zero
+//     (or to determine that the body cannot maintain equilibrium).
+//   - The function divides conditions into regions that correspond to different
+//     regulatory strategies (from the Lu & Romps paper):
+//   - Region I (phi): Adjust clothing coverage fraction (behavioral)
+//   - Region II (Rf): Adjust fabric/clothing resistance (choose thicker/thinner clothes)
+//   - Region III (Rs): Adjust skin thermal resistance via blood flow
+//   - Region IV (Rs*): Similar to Region III but with a limit on evaporation due to saline
+//   - Region V (dTcdt): Unable to maintain core temperature; core temperature will rise
+//
+// Step-by-step (non-mathematician):
+//  1. Convert relative humidity into an absolute vapor pressure (how much water is actually in the air).
+//  2. Use simple physical formulas to estimate how heat and moisture move from the body to the air
+//     for both exposed and clothed skin. These formulas include conduction/convection, radiation,
+//     and evaporation terms.
+//  3. Solve a small set of nonlinear equations (using the numerical solver) to find the skin and
+//     fabric temperatures that make the heat and moisture flows consistent with the body's heat
+//     production and the chosen control strategy.
+//  4. Compare a few different clothing scenarios (fully exposed, mixed exposed+clothed, or naked)
+//     and pick the one that can achieve equilibrium. If none can, compute how fast the core temperature
+//     will rise (Region V).
+//
+// The implementation is deliberately approximate: it's intended to capture the physical
+// behaviour qualitatively and to provide a robust mapping to the extended heat index,
+// not to be a full clinical thermal model.
 func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64) (PhysiologicalState, error) {
 	var fabricThermalResistance float64
 	var regionName Region
@@ -612,6 +647,17 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	return heatIndexTemp, nil
 }
 
+// numericalSolve is a simple bisection root-finder used throughout this file.
+//
+// Plain English explanation:
+//   - Many equations in the model cannot be solved with a simple algebraic formula.
+//     Instead we ask: "At what temperature (or other variable) does some expression
+//     become zero?" The bisection method brackets a root between lowerBound and
+//     upperBound and repeatedly halves the interval until it's small enough.
+//   - The function expects the caller to provide an interval where the expression
+//     changes sign (one end positive, the other negative). It then narrows the
+//     interval until the width is below the requested tolerance or until it runs
+//     out of iterations.
 func numericalSolve(
 	f func(temperature float64) (float64, error),
 	lowerBound float64,
@@ -730,4 +776,74 @@ func ExtendedHeatIndexWithInfo(temperature temp.Temp, relativeHumidity float64) 
 	}
 
 	return result, nil
+}
+
+// exposedSkinAirResistance calculates the thermal resistance of the air boundary layer
+// in contact with exposed skin (used in physiological regions II and III)
+// Returns thermal resistance in K·m²/W.
+//
+// Plain English explanation:
+//   - This helper estimates how hard it is for heat to leave an uncovered patch of skin
+//     into the surrounding air. It combines a typical convective coefficient (how well
+//     the moving air carries heat away) with a view factor for radiation exchange.
+//   - The numbers used here (convective coefficient ~17.4, radiation view factor ~0.85)
+//     represent a reasonable average for human skin in normal air movement. A larger
+//     convective coefficient means heat is removed more easily (lower resistance).
+func exposedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
+	// Convective heat transfer coefficient for exposed skin (W/(m²·K))
+	convectiveHeatTransferCoefficient := 17.4
+
+	// Radiation view factor for exposed skin (dimensionless)
+	// Accounts for the fraction of radiation exchange with the environment
+	radiationViewFactor := 0.85
+
+	return calculateThermalResistance(skinTempK, ambientTempK,
+		convectiveHeatTransferCoefficient, radiationViewFactor)
+}
+
+// clothedSkinAirResistance calculates the thermal resistance of the air boundary layer
+// in contact with clothing (used in physiological regions II and III)
+// Returns thermal resistance in K·m²/W.
+//
+// Plain English explanation:
+//   - When skin is covered by clothing, the immediate air layer moves less and the
+//     clothing geometry reduces direct radiation exchange. This helper uses a smaller
+//     convective coefficient (~11.6) and a slightly reduced radiation view factor (~0.79)
+//     to represent that the air layer next to fabric removes heat less effectively than
+//     air next to bare skin. The output is a thermal resistance appropriate for a
+//     clothed surface.
+func clothedSkinAirResistance(fabricTempK, ambientTempK float64) float64 {
+	// Convective heat transfer coefficient for clothed skin (W/(m²·K))
+	// Lower than exposed skin due to reduced air movement
+	convectiveHeatTransferCoefficient := 11.6
+
+	// Radiation view factor for clothed skin (dimensionless)
+	// Slightly lower than exposed skin due to clothing geometry
+	radiationViewFactor := 0.79
+
+	return calculateThermalResistance(fabricTempK, ambientTempK,
+		convectiveHeatTransferCoefficient, radiationViewFactor)
+}
+
+// unclothedSkinAirResistance calculates the thermal resistance of the air boundary layer
+// in contact with exposed skin in extreme conditions (used in physiological regions IV and V)
+// Returns thermal resistance in K·m²/W.
+//
+// Plain English explanation:
+//   - This helper represents an intermediate condition used for extreme cases: the skin
+//     is exposed but the flow and radiation conditions differ slightly from the normal
+//     exposed-skin case (e.g., different posture, sweating, or microclimate). The
+//     convective coefficient (~12.3) and view factor (~0.8) are tuned to reflect that
+//     intermediate situation. Use this when modeling naked skin heat exchange under
+//     stressed conditions.
+func unclothedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
+	// Convective heat transfer coefficient for unclothed skin in extreme conditions (W/(m²·K))
+	// Intermediate value between clothed and normal exposed skin
+	convectiveHeatTransferCoefficient := 12.3
+
+	// Radiation view factor for unclothed skin (dimensionless)
+	radiationViewFactor := 0.8
+
+	return calculateThermalResistance(skinTempK, ambientTempK,
+		convectiveHeatTransferCoefficient, radiationViewFactor)
 }
