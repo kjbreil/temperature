@@ -16,7 +16,7 @@ func ApparentTemperature(temperature temp.Temp, relativeHumidity, relativeAirSpe
 	// dividing Pressure of water vapor by 100 since the at equation requires pVap to be in hPa
 	pVap := PressureVapor(temperature, relativeHumidity) / 100
 
-	var at float64 = temperature.Celsius + 0.33*pVap - 0.7*relativeAirSpeed - 4.00
+	var at = temperature.Celsius + 0.33*pVap - 0.7*relativeAirSpeed - 4.00
 	// }
 	return temp.Celsius(at)
 }
