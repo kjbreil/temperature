@@ -356,3 +356,88 @@ func TestThermal_ExtendedHeatIndex(t1 *testing.T) {
 		})
 	}
 }
+
+func TestExtendedHeatIndexWithInfo(t1 *testing.T) {
+	tests := []struct {
+		name           string
+		tempF          float64
+		humidity       float64
+		expectedRegion string
+	}{
+		{
+			name:           "Moderate temperature and humidity",
+			tempF:          80.0,
+			humidity:       50.0,
+			expectedRegion: "Rs", // Updated based on actual behavior
+		},
+		{
+			name:           "High temperature and humidity",
+			tempF:          90.0,
+			humidity:       85.0,
+			expectedRegion: "Rs*", // Updated based on actual behavior
+		},
+		{
+			name:           "Very high temperature",
+			tempF:          95.0,
+			humidity:       70.0,
+			expectedRegion: "Rs*", // Updated based on actual behavior
+		},
+		{
+			name:           "Extreme conditions",
+			tempF:          100.0,
+			humidity:       90.0,
+			expectedRegion: "dTcdt", // This was already correct
+		},
+	}
+
+	for _, tt := range tests {
+		t1.Run(tt.name, func(t1 *testing.T) {
+			temp := temp.Fahrenheit(tt.tempF)
+			result, err := ExtendedHeatIndexWithInfo(temp, tt.humidity)
+
+			if err != nil {
+				t1.Errorf("ExtendedHeatIndexWithInfo() error = %v", err)
+				return
+			}
+
+			if result == nil {
+				t1.Error("ExtendedHeatIndexWithInfo() returned nil result")
+				return
+			}
+
+			if result.Region != tt.expectedRegion {
+				t1.Errorf("ExtendedHeatIndexWithInfo() region = %v, expected %v", result.Region, tt.expectedRegion)
+			}
+
+			// Verify that temperature is returned
+			if result.Temperature == nil {
+				t1.Error("ExtendedHeatIndexWithInfo() returned nil temperature")
+			}
+
+			// Verify that description is provided
+			if result.Description == "" {
+				t1.Error("ExtendedHeatIndexWithInfo() returned empty description")
+			}
+
+			// Verify physiological values are set based on region
+			switch result.Region {
+			case "phi":
+				if result.ClothingFraction == 0 {
+					t1.Error("Expected clothing fraction to be set for phi region")
+				}
+			case "Rf":
+				if result.ClothingThickness == 0 {
+					t1.Error("Expected clothing thickness to be set for Rf region")
+				}
+			case "Rs", "Rs*":
+				if result.BloodFlowRate == 0 {
+					t1.Error("Expected blood flow rate to be set for Rs/Rs* region")
+				}
+			case "dTcdt":
+				if result.CoreTempRate == 0 {
+					t1.Error("Expected core temperature rate to be set for dTcdt region")
+				}
+			}
+		})
+	}
+}

@@ -584,3 +584,64 @@ func minimum(left, right float64) float64 {
 	}
 	return right
 }
+
+// ExtendedHeatIndexResult holds the heat index temperature along with detailed physiological information.
+type ExtendedHeatIndexResult struct {
+	Temperature       *temp.Temp
+	Region            string
+	ClothingFraction  float64
+	ClothingThickness float64
+	BloodFlowRate     float64
+	CoreTempRate      float64
+	Description       string
+}
+
+// ExtendedHeatIndexWithInfo calculates the Extended Heat Index and returns detailed physiological information
+// similar to the show_info functionality in the original Python implementation.
+func ExtendedHeatIndexWithInfo(temperature temp.Temp, relativeHumidity float64) (*ExtendedHeatIndexResult, error) {
+	// Calculate the basic heat index
+	heatIndexTemp, err := ExtendedHeatIndex(temperature, relativeHumidity)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert relative humidity from percentage to fraction
+	relativeHumidityFraction := relativeHumidity / 100.0
+
+	// Find the equilibrium variable to get physiological state information
+	equilibriumVariable, err := findEquilibriumVariable(temperature.Kelvin, relativeHumidityFraction)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &ExtendedHeatIndexResult{
+		Temperature:       &heatIndexTemp,
+		Region:            equilibriumVariable.regionName,
+		ClothingFraction:  0,
+		ClothingThickness: 0,
+		BloodFlowRate:     0,
+		CoreTempRate:      0,
+		Description:       "",
+	}
+
+	// Convert physiological values to human-readable units based on region
+	switch equilibriumVariable.regionName {
+	case "phi":
+		result.ClothingFraction = equilibriumVariable.clothingFraction
+		result.Description = "Clothing fraction (fraction of skin covered)"
+	case "Rf":
+		// Convert fabric resistance to clothing thickness in cm
+		result.ClothingThickness = equilibriumVariable.fabricResistance * 1000.0 // Convert to cm equivalent
+		result.Description = "Clothing thickness (fabric resistance)"
+	case "Rs", "Rs*":
+		// Convert skin resistance to blood flow rate in L/min
+		result.BloodFlowRate = 1.0 / (equilibriumVariable.skinResistance * 60.0) // Approximate conversion
+		result.Description = "Blood flow rate (vasodilation response)"
+	case "dTcdt":
+		// Convert core temperature rate from K/s to K/hour
+		result.CoreTempRate = equilibriumVariable.coreTemperatureRate * 3600.0
+		result.Description = "Core temperature rate change (K/hour)"
+	}
+
+	return result, nil
+}
