@@ -489,6 +489,46 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 	}
 }
 
+// findHeatIndexTemperature determines the "heat index" temperature that corresponds
+// to a previously computed physiological state. The function takes a PhysiologicalState
+// (which encodes how a hypothetical healthy human would respond to an environment)
+// and finds the air temperature (in Kelvin) at which someone would experience the
+// same physiological response if the humidity were set to a specific reference.
+//
+// Plain English description of what this function does:
+//   - We already computed how a human would behave/adjust in a particular environment
+//     (for example: how much skin is covered by clothing, how much blood flow increases,
+//     how quickly core temperature would rise, etc.). That behavior is captured in
+//     the PhysiologicalState argument.
+//   - This function asks: "At what air temperature would a standard reference humidity
+//     produce the same physiological behavior?" The answer is the extended heat index
+//     temperature for that physiological state.
+//
+// How it works (non-mathematician summary):
+//  1. The function uses a numerical root-finding routine (a simple bisection solver)
+//     to search for a temperature where a target quantity from a newly computed
+//     equilibrium state equals the same quantity in the supplied physiological state.
+//     For example, if the supplied state indicates a clothingCoverageFraction of 0.6,
+//     we search for the temperature where a freshly computed equilibrium has that
+//     same clothingCoverageFraction.
+//  2. Different physiological regions correspond to different quantities that the
+//     body adjusts. The function switches on the region and searches for a temperature
+//     that matches the relevant quantity:
+//     - RegionPhi: behavioral/clothing region — match clothing coverage fraction
+//     - RegionRf: fabric/clothing thickness region — match fabric (clothing) resistance
+//     - RegionRs / RegionRsStar: skin/blood-flow regions — match skin thermal resistance
+//     - RegionDTcdt: overwhelmed region — match the rate of change of core temperature
+//  3. Where applicable, the function uses a fixed reference vapor pressure to
+//     set the humidity used during the search. This provides consistent comparisons
+//     across regions.
+//
+// Important notes for readers without deep math background:
+//   - The function does not directly compute the heat index via a closed-form
+//     formula. Instead it asks a helper (findEquilibriumState) to recompute the
+//     physiological equilibrium at many trial temperatures until the desired
+//     physiological quantity lines up — that trial temperature is the answer.
+//   - The numerical search bounds and reference vapor pressure are chosen to
+//     bracket realistic physical values and make the search robust.
 func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, error) {
 	var heatIndexTemp float64
 	var err error
@@ -499,7 +539,11 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 
 	switch physiologicalState.region {
 	case RegionPhi:
-		// Region I: Find temperature where clothing fraction matches target
+		// Region I: behavioral/clothing control
+		// We want the temperature where the equilibrium clothing coverage matches
+		// the supplied state's clothingCoverageFraction. We call the solver with
+		// humidity fixed at 100% (1.0 here means saturated) because in this branch
+		// behavior (clothing choice) is the controlling mechanism.
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(temperature, 1.0)
 			return state.clothingCoverageFraction - physiologicalState.clothingCoverageFraction, err
@@ -509,7 +553,12 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 		}
 
 	case RegionRf:
-		// Region II: Find temperature where fabric resistance matches target
+		// Region II: clothing/fabric resistance control
+		// Here the body adjusts clothing thickness (fabric resistance). We search
+		// for a temperature where the fabricThermalResistance matches. During the
+		// search, relative humidity is set using a small reference vapor pressure
+		// compared to saturation at the trial temperature (this keeps the humidity
+		// consistent across trials).
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(
 				temperature,
@@ -522,7 +571,11 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 		}
 
 	case RegionRs, RegionRsStar:
-		// Region III/IV: Find temperature where skin resistance matches target
+		// Regions III & IV: skin/blood-flow control
+		// The body adjusts skin resistance (via blood flow). We search for the
+		// temperature where the computed skinThermalResistance equals the supplied
+		// target. A reference humidity (based on the fixed vapor pressure) is used
+		// to keep the search comparable across temperatures.
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(
 				temperature,
@@ -535,7 +588,10 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 		}
 
 	case RegionDTcdt:
-		// Region V: Find temperature where core temperature rate matches target
+		// Region V: core temperature cannot be maintained
+		// In this extreme case we match the rate of core temperature rise
+		// (coreTempRateKS). Because this region represents severe heat stress,
+		// the search interval starts at very high temperatures.
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(
 				temperature,
@@ -547,8 +603,10 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 			return 0, err
 		}
 	case RegionUnknown:
+		// Defensive: if we ever receive an unknown region, return a clear error
 		return 0, errors.New("unknown physiological region in heat index temperature calculation")
 	default:
+		// Defensive: any future region values are treated as unsupported for now
 		return 0, errors.New("unsupported physiological region in heat index temperature calculation")
 	}
 	return heatIndexTemp, nil
