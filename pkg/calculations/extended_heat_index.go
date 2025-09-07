@@ -110,12 +110,18 @@ const (
 const (
 	// Maximum iterations for numerical root finding.
 	maxIterations = 100
-	// Reference vapor pressure for heat-index search humidity (Pa)
+	// Reference vapor pressure for heat-index search humidity (Pa).
 	referenceVaporPressurePa = 1600.0
 )
 
+// String constants for consistency.
+const (
+	// unknownString represents unknown values in string representations.
+	unknownString = "unknown"
+)
+
 // Human physiological parameters.
-var (
+const (
 	// Metabolic rate per unit skin area for walking (W/m²)
 	// Represents the heat production rate of the human body during moderate activity.
 	metabolicRateWPerM2 = 180.0
@@ -127,11 +133,12 @@ var (
 	// Average human height (m)
 	// Used for calculating body surface area using the DuBois formula.
 	averageBodyHeightM = 1.69
-
-	// Core vapor pressure (Pa)
-	// Vapor pressure at core temperature modified by saline effect.
-	coreVaporPressurePa = effectiveRelativeHumiditySaline * saturatedVaporPressure(coreTempK)
 )
+
+// Core vapor pressure (Pa)
+// Vapor pressure at core temperature modified by saline effect.
+// This is calculated dynamically since it depends on function calls.
+var coreVaporPressurePa = effectiveRelativeHumiditySaline * saturatedVaporPressure(coreTempK)
 
 // saturatedVaporPressure calculates the saturated vapor pressure at temperature T
 // using the Clausius-Clapeyron equation with temperature-dependent heat capacity
@@ -215,14 +222,14 @@ func respiratoryHeatLoss(ambientTempK float64, ambientVaporPressurePa float64) f
 //     skin heat resistance into an effective vapor transport resistance. A
 //     special-case value is handled because that common value maps to a known
 //     standard mass-transfer coefficient.
-func skinMassTransferResistance(skinHeatResistanceK_M2_W float64) float64 {
+func skinMassTransferResistance(skinHeatResistanceKM2W float64) float64 {
 	// Special case for standard skin resistance value
-	if reflect.DeepEqual(skinHeatResistanceK_M2_W, 0.0387) {
+	if reflect.DeepEqual(skinHeatResistanceKM2W, 0.0387) {
 		return 52.1
 	}
 	// General relationship between heat and mass transfer resistance
 	// Based on the Lewis analogy with an empirical correction factor
-	return 600000000.0 * math.Pow(skinHeatResistanceK_M2_W, 5)
+	return 600000000.0 * math.Pow(skinHeatResistanceKM2W, 5)
 }
 
 // calculateThermalResistance computes the combined convective and radiative thermal resistance
@@ -280,6 +287,9 @@ func layerProps(layer SurfaceLayer) (hConv float64, viewFactor float64) {
 		return 11.6, 0.79
 	case SurfaceUnclothed:
 		return 12.3, 0.8
+	case SurfaceUnknown:
+		// conservative fallback for unknown surface types
+		return 12.0, 0.8
 	default:
 		// conservative fallback
 		return 12.0, 0.8
@@ -295,8 +305,10 @@ func (l SurfaceLayer) String() string {
 		return "clothed"
 	case SurfaceUnclothed:
 		return "unclothed"
+	case SurfaceUnknown:
+		return unknownString
 	default:
-		return "unknown"
+		return unknownString
 	}
 }
 
@@ -341,8 +353,10 @@ func (r Region) String() string {
 		return "Rs*"
 	case RegionDTcdt:
 		return "dTcdt"
+	case RegionUnknown:
+		return unknownString
 	default:
-		return "unknown"
+		return unknownString
 	}
 }
 
@@ -630,18 +644,20 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	// Centralize search bounds per region for readability
 	type bounds struct{ lo, hi float64 }
 	regionBounds := map[Region]bounds{
-		RegionPhi:    {0.0, 240.0},
-		RegionRf:     {230.0, 300.0},
-		RegionRs:     {295.0, 350.0},
-		RegionRsStar: {295.0, 350.0},
-		RegionDTcdt:  {340.0, 1000.0},
+		RegionPhi:     {0.0, 240.0},
+		RegionRf:      {230.0, 300.0},
+		RegionRs:      {295.0, 350.0},
+		RegionRsStar:  {295.0, 350.0},
+		RegionDTcdt:   {340.0, 1000.0},
+		RegionUnknown: {273.0, 373.0}, // reasonable fallback range
 	}
 
 	switch physiologicalState.region {
 	case RegionPhi:
 		// Region I: behavioral/clothing control
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumState(temperature, 1.0)
+			var state PhysiologicalState
+			state, err = findEquilibriumState(temperature, 1.0)
 			return state.clothingCoverageFraction - physiologicalState.clothingCoverageFraction, err
 		}, regionBounds[RegionPhi].lo, regionBounds[RegionPhi].hi, temperatureTolerance, maxIterations)
 		if err != nil {
@@ -651,7 +667,8 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	case RegionRf:
 		// Region II: clothing/fabric resistance control
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumState(
+			var state PhysiologicalState
+			state, err = findEquilibriumState(
 				temperature,
 				math.Min(1.0, referenceVaporPressurePa/saturatedVaporPressure(temperature)),
 			)
@@ -664,7 +681,8 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	case RegionRs, RegionRsStar:
 		// Regions III & IV: skin/blood-flow control
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumState(
+			var state PhysiologicalState
+			state, err = findEquilibriumState(
 				temperature,
 				referenceVaporPressurePa/saturatedVaporPressure(temperature),
 			)
@@ -677,7 +695,8 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 	case RegionDTcdt:
 		// Region V: core temperature cannot be maintained
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
-			state, err := findEquilibriumState(
+			var state PhysiologicalState
+			state, err = findEquilibriumState(
 				temperature,
 				referenceVaporPressurePa/saturatedVaporPressure(temperature),
 			)
@@ -822,6 +841,8 @@ func ExtendedHeatIndexWithInfo(temperature temp.Temp, relativeHumidity float64) 
 		// Convert core temperature rate from K/s to K/hour
 		result.CoreTempRate = equilibriumState.coreTempRateKS * 3600.0
 		result.Description = "Core temperature rate change (K/hour)"
+	case RegionUnknown:
+		result.Description = "Unknown physiological region"
 	}
 
 	return result, nil
