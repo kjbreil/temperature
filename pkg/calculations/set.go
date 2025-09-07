@@ -13,7 +13,6 @@ import (
 // clothing standardized for the activity concerned is the same as that from
 // a person in the actual environment.
 func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp.Temp {
-
 	// Input parameters with defaults
 	tdb := temperature.Celsius
 	v := relativeAirSpeed // Use the provided relative air speed
