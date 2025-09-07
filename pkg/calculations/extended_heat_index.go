@@ -110,6 +110,8 @@ const (
 const (
 	// Maximum iterations for numerical root finding.
 	maxIterations = 100
+	// Reference vapor pressure for heat-index search humidity (Pa)
+	referenceVaporPressurePa = 1600.0
 )
 
 // Human physiological parameters.
@@ -281,6 +283,20 @@ func layerProps(layer SurfaceLayer) (hConv float64, viewFactor float64) {
 	default:
 		// conservative fallback
 		return 12.0, 0.8
+	}
+}
+
+// String implements fmt.Stringer for SurfaceLayer for easier debugging and logs.
+func (l SurfaceLayer) String() string {
+	switch l {
+	case SurfaceExposed:
+		return "exposed"
+	case SurfaceClothed:
+		return "clothed"
+	case SurfaceUnclothed:
+		return "unclothed"
+	default:
+		return "unknown"
 	}
 }
 
@@ -610,70 +626,63 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 
 	// Numerical solution parameters for heat index calculation
 	temperatureTolerance := 1e-08
-	referenceVaporPressurePa := 1600.0 // Pa
+
+	// Centralize search bounds per region for readability
+	type bounds struct{ lo, hi float64 }
+	regionBounds := map[Region]bounds{
+		RegionPhi:    {0.0, 240.0},
+		RegionRf:     {230.0, 300.0},
+		RegionRs:     {295.0, 350.0},
+		RegionRsStar: {295.0, 350.0},
+		RegionDTcdt:  {340.0, 1000.0},
+	}
 
 	switch physiologicalState.region {
 	case RegionPhi:
 		// Region I: behavioral/clothing control
-		// We want the temperature where the equilibrium clothing coverage matches
-		// the supplied state's clothingCoverageFraction. We call the solver with
-		// humidity fixed at 100% (1.0 here means saturated) because in this branch
-		// behavior (clothing choice) is the controlling mechanism.
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(temperature, 1.0)
 			return state.clothingCoverageFraction - physiologicalState.clothingCoverageFraction, err
-		}, 0.0, 240.0, temperatureTolerance, maxIterations)
+		}, regionBounds[RegionPhi].lo, regionBounds[RegionPhi].hi, temperatureTolerance, maxIterations)
 		if err != nil {
 			return 0, err
 		}
 
 	case RegionRf:
 		// Region II: clothing/fabric resistance control
-		// Here the body adjusts clothing thickness (fabric resistance). We search
-		// for a temperature where the fabricThermalResistance matches. During the
-		// search, relative humidity is set using a small reference vapor pressure
-		// compared to saturation at the trial temperature (this keeps the humidity
-		// consistent across trials).
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(
 				temperature,
 				math.Min(1.0, referenceVaporPressurePa/saturatedVaporPressure(temperature)),
 			)
 			return state.fabricThermalResistance - physiologicalState.fabricThermalResistance, err
-		}, 230.0, 300.0, temperatureTolerance, maxIterations)
+		}, regionBounds[RegionRf].lo, regionBounds[RegionRf].hi, temperatureTolerance, maxIterations)
 		if err != nil {
 			return 0, err
 		}
 
 	case RegionRs, RegionRsStar:
 		// Regions III & IV: skin/blood-flow control
-		// The body adjusts skin resistance (via blood flow). We search for the
-		// temperature where the computed skinThermalResistance equals the supplied
-		// target. A reference humidity (based on the fixed vapor pressure) is used
-		// to keep the search comparable across temperatures.
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(
 				temperature,
 				referenceVaporPressurePa/saturatedVaporPressure(temperature),
 			)
 			return state.skinThermalResistance - physiologicalState.skinThermalResistance, err
-		}, 295.0, 350.0, temperatureTolerance, maxIterations)
+		}, regionBounds[physiologicalState.region].lo, regionBounds[physiologicalState.region].hi, temperatureTolerance, maxIterations)
 		if err != nil {
 			return 0, err
 		}
 
 	case RegionDTcdt:
 		// Region V: core temperature cannot be maintained
-		// In this extreme case we match the rate of core temperature rise
-		// (coreTempRateKS). Because this region represents severe heat stress,
-		// the search interval starts at very high temperatures.
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumState(
 				temperature,
 				referenceVaporPressurePa/saturatedVaporPressure(temperature),
 			)
 			return state.coreTempRateKS - physiologicalState.coreTempRateKS, err
-		}, 340.0, 1000.0, temperatureTolerance, maxIterations)
+		}, regionBounds[RegionDTcdt].lo, regionBounds[RegionDTcdt].hi, temperatureTolerance, maxIterations)
 		if err != nil {
 			return 0, err
 		}
