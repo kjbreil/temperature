@@ -316,8 +316,8 @@ func findEquilibriumVariable(ambientTemperature float64, relativeHumidityFractio
 			(coreVaporPressure-ambientVaporPressure)/(skinMassTransferResistance(skinResistance)+exposedMassTransferResistance) -
 			(coreTemperature-skinTemp)/skinResistance, nil
 	},
-		maximum(0, minimum(coreTemperature, ambientTemperature)-skinResistance*math.Abs(massTransferRateExposed)),
-		maximum(coreTemperature, ambientTemperature)+skinResistance*math.Abs(massTransferRateExposed),
+		math.Max(0, math.Min(coreTemperature, ambientTemperature)-skinResistance*math.Abs(massTransferRateExposed)),
+		math.Max(coreTemperature, ambientTemperature)+skinResistance*math.Abs(massTransferRateExposed),
 		numericalTolerance,
 		maxIterations,
 	)
@@ -331,8 +331,8 @@ func findEquilibriumVariable(ambientTemperature float64, relativeHumidityFractio
 			(coreVaporPressure-ambientVaporPressure)/(skinMassTransferResistance(skinResistance)+clothedMassTransferResistance) -
 			(coreTemperature-fabricTemp)/skinResistance, nil
 	},
-		maximum(0., minimum(coreTemperature, ambientTemperature)-skinResistance*math.Abs(massTransferRateClothed)),
-		maximum(coreTemperature, ambientTemperature)+skinResistance*math.Abs(massTransferRateClothed),
+		math.Max(0., math.Min(coreTemperature, ambientTemperature)-skinResistance*math.Abs(massTransferRateClothed)),
+		math.Max(coreTemperature, ambientTemperature)+skinResistance*math.Abs(massTransferRateClothed),
 		numericalTolerance,
 		maxIterations,
 	)
@@ -475,7 +475,7 @@ func findHeatIndexTemperature(physiologicalState PhysiologicalState) (float64, e
 		heatIndexTemp, err = numericalSolve(func(temperature float64) (float64, error) {
 			state, err := findEquilibriumVariable(
 				temperature,
-				minimum(1.0, referenceVaporPressure/saturatedVaporPressure(temperature)),
+				math.Min(1.0, referenceVaporPressure/saturatedVaporPressure(temperature)),
 			)
 			return state.fabricResistance - physiologicalState.fabricResistance, err
 		}, 230.0, 300.0, temperatureTolerance, maxIterations)
@@ -569,20 +569,6 @@ func numericalSolve(
 	}
 
 	return 0, errors.New("numerical solver failed to converge")
-}
-
-func maximum(left, right float64) float64 {
-	if left > right {
-		return left
-	}
-	return right
-}
-
-func minimum(left, right float64) float64 {
-	if left < right {
-		return left
-	}
-	return right
 }
 
 // ExtendedHeatIndexResult holds the heat index temperature along with detailed physiological information.
