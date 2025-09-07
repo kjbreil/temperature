@@ -2,7 +2,7 @@ package unit
 
 import "math"
 
-var Multiple = 1000
+var Multiple = 1000 //nolint:gochecknoglobals // Multiple is a test configuration variable used to control rounding precision
 
 func FahrenheitToCelsius(f float64) float64 {
 	return Round((f - 32) / 1.8)

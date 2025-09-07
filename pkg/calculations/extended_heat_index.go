@@ -135,10 +135,11 @@ const (
 	averageBodyHeightM = 1.69
 )
 
-// Core vapor pressure (Pa)
-// Vapor pressure at core temperature modified by saline effect.
+// coreVaporPressurePa returns the vapor pressure at core temperature modified by saline effect.
 // This is calculated dynamically since it depends on function calls.
-var coreVaporPressurePa = effectiveRelativeHumiditySaline * saturatedVaporPressure(coreTempK)
+func coreVaporPressurePa() float64 {
+	return effectiveRelativeHumiditySaline * saturatedVaporPressure(coreTempK)
+}
 
 // saturatedVaporPressure calculates the saturated vapor pressure at temperature T
 // using the Clausius-Clapeyron equation with temperature-dependent heat capacity
@@ -155,18 +156,29 @@ var coreVaporPressurePa = effectiveRelativeHumiditySaline * saturatedVaporPressu
 //     sublimate ice. Above the triple point the formula uses the evaporation
 //     energy for liquid water.
 func saturatedVaporPressure(temperatureK float64) float64 {
-	if temperatureK == 0 {
+	switch {
+	case temperatureK == 0:
 		return 0.0
-	} else if temperatureK < triplePointTempK {
+	case temperatureK < triplePointTempK:
 		// Below triple point: sublimation (solid to vapor)
 		return triplePointPressurePa *
-			math.Pow(temperatureK/triplePointTempK, (specificHeatWaterVaporConstantPressure-specificHeatIceConstantVolume)/gasConstantWaterVapor) *
-			math.Exp((latentHeatVaporization+latentHeatSublimation-(specificHeatWaterVaporConstantVolume-specificHeatIceConstantVolume)*triplePointTempK)/gasConstantWaterVapor*(1.0/triplePointTempK-1.0/temperatureK))
-	} else {
+			math.Pow(
+				temperatureK/triplePointTempK,
+				(specificHeatWaterVaporConstantPressure-specificHeatIceConstantVolume)/gasConstantWaterVapor,
+			) *
+			math.Exp(
+				(latentHeatVaporization+latentHeatSublimation-(specificHeatWaterVaporConstantVolume-specificHeatIceConstantVolume)*triplePointTempK)/gasConstantWaterVapor*(1.0/triplePointTempK-1.0/temperatureK),
+			)
+	default:
 		// Above triple point: evaporation (liquid to vapor)
 		return triplePointPressurePa *
-			math.Pow(temperatureK/triplePointTempK, (specificHeatWaterVaporConstantPressure-specificHeatLiquidWaterConstantVolume)/gasConstantWaterVapor) *
-			math.Exp((latentHeatVaporization-(specificHeatWaterVaporConstantVolume-specificHeatLiquidWaterConstantVolume)*triplePointTempK)/gasConstantWaterVapor*(1.0/triplePointTempK-1.0/temperatureK))
+			math.Pow(
+				temperatureK/triplePointTempK,
+				(specificHeatWaterVaporConstantPressure-specificHeatLiquidWaterConstantVolume)/gasConstantWaterVapor,
+			) *
+			math.Exp(
+				(latentHeatVaporization-(specificHeatWaterVaporConstantVolume-specificHeatLiquidWaterConstantVolume)*triplePointTempK)/gasConstantWaterVapor*(1.0/triplePointTempK-1.0/temperatureK),
+			)
 	}
 }
 
@@ -207,7 +219,7 @@ func respiratoryHeatLoss(ambientTempK float64, ambientVaporPressurePa float64) f
 
 	return respiratoryEfficiency * metabolicRateWPerM2 *
 		(specificHeatDryAirConstantPressure*(coreTempK-ambientTempK) +
-			latentHeatOfEvaporation(310.0)*gasConstantDryAir/(standardAtmosphericPressurePa*gasConstantWaterVapor)*(coreVaporPressurePa-ambientVaporPressurePa))
+			latentHeatOfEvaporation(310.0)*gasConstantDryAir/(standardAtmosphericPressurePa*gasConstantWaterVapor)*(coreVaporPressurePa()-ambientVaporPressurePa))
 }
 
 // skinMassTransferResistance calculates the mass transfer resistance at the skin surface
@@ -422,17 +434,16 @@ type PhysiologicalState struct {
 // The implementation is deliberately approximate: it's intended to capture the physical
 // behaviour qualitatively and to provide a robust mapping to the extended heat index,
 // not to be a full clinical thermal model.
-func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64) (PhysiologicalState, error) {
-	var fabricThermalResistance float64
-	var regionName Region
-
+// calculateInitialParameters calculates initial physiological parameters for equilibrium state.
+func calculateInitialParameters(
+	ambientTempK, relativeHumidityFraction float64,
+) (float64, float64, float64, float64, float64, float64, float64, float64, float64) {
 	// Calculate ambient vapor pressure from relative humidity
 	ambientVaporPressurePa := relativeHumidityFraction * saturatedVaporPressure(ambientTempK)
 
 	// Initial values for physiological parameters
 	skinThermalResistance := 0.0387  // Standard skin resistance (K·m²/W)
 	clothingCoverageFraction := 0.84 // Standard clothing fraction (dimensionless)
-	coreTempRateKS := 0.0            // Initial core temperature rate (K/s)
 	numericalTolerance := 1e-08      // Convergence tolerance for numerical solver
 
 	// Mass transfer resistances for different skin configurations using centralized layer props
@@ -449,14 +460,24 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 	// Heat capacity of the body core per unit skin area (J/(m²·K))
 	coreHeatCapacityPerSkinArea := averageBodyMassKg * specificCoreHeatCapacity / bodySurfaceAreaM2
 
+	return ambientVaporPressurePa, skinThermalResistance, clothingCoverageFraction, numericalTolerance,
+		unclothedMassTransferResistance, exposedMassTransferResistance, clothedMassTransferResistance,
+		bodySurfaceAreaM2, coreHeatCapacityPerSkinArea
+}
+
+// calculateSkinAndFabricTemperatures calculates skin and fabric temperatures for equilibrium state.
+func calculateSkinAndFabricTemperatures(
+	ambientTempK, ambientVaporPressurePa, skinThermalResistance, numericalTolerance float64,
+	exposedMassTransferResistance, clothedMassTransferResistance float64,
+) (float64, float64, error) {
 	// Mass transfer rates for different skin configurations
-	massTransferRateExposed := (coreVaporPressurePa - ambientVaporPressurePa) / (skinMassTransferResistance(skinThermalResistance) + exposedMassTransferResistance)
-	massTransferRateClothed := (coreVaporPressurePa - ambientVaporPressurePa) / (skinMassTransferResistance(skinThermalResistance) + clothedMassTransferResistance)
+	massTransferRateExposed := (coreVaporPressurePa() - ambientVaporPressurePa) / (skinMassTransferResistance(skinThermalResistance) + exposedMassTransferResistance)
+	massTransferRateClothed := (coreVaporPressurePa() - ambientVaporPressurePa) / (skinMassTransferResistance(skinThermalResistance) + clothedMassTransferResistance)
 
 	// Solve for skin temperature in exposed skin configuration
 	skinTempK, err := numericalSolve(func(skinTemp float64) (float64, error) {
 		return (skinTemp-ambientTempK)/exposedSkinAirResistance(skinTemp, ambientTempK) +
-			(coreVaporPressurePa-ambientVaporPressurePa)/(skinMassTransferResistance(skinThermalResistance)+exposedMassTransferResistance) -
+			(coreVaporPressurePa()-ambientVaporPressurePa)/(skinMassTransferResistance(skinThermalResistance)+exposedMassTransferResistance) -
 			(coreTempK-skinTemp)/skinThermalResistance, nil
 	},
 		math.Max(0, math.Min(coreTempK, ambientTempK)-skinThermalResistance*math.Abs(massTransferRateExposed)),
@@ -465,13 +486,13 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 		maxIterations,
 	)
 	if err != nil {
-		return PhysiologicalState{}, err
+		return 0, 0, err
 	}
 
 	// Solve for fabric temperature in clothed skin configuration
 	fabricTempK, err := numericalSolve(func(fabricTemp float64) (float64, error) {
 		return (fabricTemp-ambientTempK)/clothedSkinAirResistance(fabricTemp, ambientTempK) +
-			(coreVaporPressurePa-ambientVaporPressurePa)/(skinMassTransferResistance(skinThermalResistance)+clothedMassTransferResistance) -
+			(coreVaporPressurePa()-ambientVaporPressurePa)/(skinMassTransferResistance(skinThermalResistance)+clothedMassTransferResistance) -
 			(coreTempK-fabricTemp)/skinThermalResistance, nil
 	},
 		math.Max(0., math.Min(coreTempK, ambientTempK)-skinThermalResistance*math.Abs(massTransferRateClothed)),
@@ -480,9 +501,17 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 		maxIterations,
 	)
 	if err != nil {
-		return PhysiologicalState{}, err
+		return 0, 0, err
 	}
 
+	return skinTempK, fabricTempK, nil
+}
+
+// calculateHeatFluxes calculates heat fluxes for different clothing configurations.
+func calculateHeatFluxes(
+	ambientTempK, ambientVaporPressurePa, skinTempK, fabricTempK, clothingCoverageFraction, skinThermalResistance float64,
+	unclothedMassTransferResistance float64,
+) (float64, float64, float64) {
 	// Calculate heat fluxes for different clothing configurations
 	// Flux1: heat flux with exposed skin only
 	heatFluxExposedSkin := metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa) -
@@ -493,95 +522,54 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 		(1.0-clothingCoverageFraction)*(coreTempK-skinTempK)/skinThermalResistance -
 		clothingCoverageFraction*(coreTempK-fabricTempK)/skinThermalResistance
 
-	// Determine which physiological region we're in based on heat flux balance
-	switch {
-	case heatFluxExposedSkin <= 0.0:
-		// Region I: Adjust clothing fraction to maintain thermal equilibrium
-		// The body can regulate temperature by changing clothing coverage
-		clothingCoverageFraction = 1.0 - (metabolicRateWPerM2-respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))*skinThermalResistance/(coreTempK-skinTempK)
-		fabricThermalResistance = math.Inf(1) // Infinite resistance (perfect insulation)
-		return PhysiologicalState{
-			region:                   RegionPhi,
-			clothingCoverageFraction: clothingCoverageFraction,
-			fabricThermalResistance:  fabricThermalResistance,
-			skinThermalResistance:    skinThermalResistance,
-			coreTempRateKS:           coreTempRateKS,
-		}, nil
-	case heatFluxMixedClothing <= 0.0:
-		// Region II: Adjust fabric resistance by choosing appropriate clothing
-		// Calculate effective skin temperature under clothing
-		effectiveSkinTempK := coreTempK - (metabolicRateWPerM2-respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))*skinThermalResistance/clothingCoverageFraction +
-			(1.0/clothingCoverageFraction-1.0)*(coreTempK-skinTempK)
+	// Calculate heat flux for naked body (no clothing)
+	heatFluxNaked := metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa) -
+		(coreTempK-ambientTempK)/unclothedSkinAirResistance(coreTempK, ambientTempK) -
+		(effectiveRelativeHumiditySaline*saturatedVaporPressure(coreTempK)-ambientVaporPressurePa)/unclothedMassTransferResistance
 
-		// Solve for fabric temperature with variable fabric resistance
-		fabricTempK, err = numericalSolve(func(fabricTemp float64) (float64, error) {
-			return (fabricTemp-ambientTempK)/clothedSkinAirResistance(fabricTemp, ambientTempK) +
-				(coreVaporPressurePa-ambientVaporPressurePa)*(fabricTemp-ambientTempK)/((skinMassTransferResistance(skinThermalResistance)+clothedMassTransferResistance)*(fabricTemp-ambientTempK)+lewisNumber*clothedSkinAirResistance(fabricTemp, ambientTempK)*(effectiveSkinTempK-fabricTemp)) -
-				(coreTempK-effectiveSkinTempK)/skinThermalResistance, nil
-		}, ambientTempK, effectiveSkinTempK, numericalTolerance, maxIterations)
+	return heatFluxExposedSkin, heatFluxMixedClothing, heatFluxNaked
+}
+
+// handleExtremeThermalConditions handles regions III, IV, and V for extreme thermal conditions.
+func handleExtremeThermalConditions(
+	ambientTempK, ambientVaporPressurePa, skinThermalResistance, numericalTolerance float64,
+	unclothedMassTransferResistance, coreHeatCapacityPerSkinArea, heatFluxNaked float64,
+) (PhysiologicalState, error) {
+	fabricThermalResistance := 0.0
+	clothingCoverageFraction := 0.84 // Standard clothing fraction
+	coreTempRateKS := 0.0
+
+	if heatFluxNaked < 0.0 {
+		// Region III or IV: Adjust skin resistance (blood flow)
+		skinTempK, err := numericalSolve(func(skinTemp float64) (float64, error) {
+			return (skinTemp-ambientTempK)/unclothedSkinAirResistance(skinTemp, ambientTempK) +
+				(coreVaporPressurePa()-ambientVaporPressurePa)/(skinMassTransferResistance((coreTempK-skinTemp)/(metabolicRateWPerM2-respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa)))+unclothedMassTransferResistance) -
+				(metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa)), nil
+		}, 0.0, coreTempK, numericalTolerance, maxIterations)
 		if err != nil {
 			return PhysiologicalState{}, err
 		}
 
-		// Calculate required fabric resistance
-		fabricThermalResistance = clothedSkinAirResistance(
-			fabricTempK,
-			ambientTempK,
-		) * (effectiveSkinTempK - fabricTempK) / (fabricTempK - ambientTempK)
-		return PhysiologicalState{
-			region:                   RegionRf,
-			clothingCoverageFraction: clothingCoverageFraction,
-			fabricThermalResistance:  fabricThermalResistance,
-			skinThermalResistance:    skinThermalResistance,
-			coreTempRateKS:           coreTempRateKS,
-		}, nil
-	default:
-		// Regions III, IV, and V: Extreme conditions requiring physiological adjustments
-		fabricThermalResistance = 0.0
+		// Calculate required skin resistance
+		skinThermalResistance = (coreTempK - skinTempK) / (metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))
+		regionName := RegionRs
 
-		// Calculate heat flux for naked body (no clothing)
-		heatFluxNaked := metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa) -
-			(coreTempK-ambientTempK)/unclothedSkinAirResistance(coreTempK, ambientTempK) -
-			(effectiveRelativeHumiditySaline*saturatedVaporPressure(coreTempK)-ambientVaporPressurePa)/unclothedMassTransferResistance
-
-		if heatFluxNaked < 0.0 {
-			// Region III or IV: Adjust skin resistance (blood flow)
+		// Check if skin vapor pressure exceeds saline saturation limit
+		skinVaporPressurePa := coreVaporPressurePa() - (coreVaporPressurePa()-ambientVaporPressurePa)*skinMassTransferResistance(
+			skinThermalResistance,
+		)/(skinMassTransferResistance(skinThermalResistance)+unclothedMassTransferResistance)
+		if skinVaporPressurePa > effectiveRelativeHumiditySaline*saturatedVaporPressure(skinTempK) {
+			// Region IV: Skin vapor pressure limited by saline saturation
 			skinTempK, err = numericalSolve(func(skinTemp float64) (float64, error) {
 				return (skinTemp-ambientTempK)/unclothedSkinAirResistance(skinTemp, ambientTempK) +
-					(coreVaporPressurePa-ambientVaporPressurePa)/(skinMassTransferResistance((coreTempK-skinTemp)/(metabolicRateWPerM2-respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa)))+unclothedMassTransferResistance) -
+					(effectiveRelativeHumiditySaline*saturatedVaporPressure(skinTemp)-ambientVaporPressurePa)/unclothedMassTransferResistance -
 					(metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa)), nil
 			}, 0.0, coreTempK, numericalTolerance, maxIterations)
 			if err != nil {
 				return PhysiologicalState{}, err
 			}
-
-			// Calculate required skin resistance
 			skinThermalResistance = (coreTempK - skinTempK) / (metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))
-			regionName = RegionRs
-
-			// Check if skin vapor pressure exceeds saline saturation limit
-			skinVaporPressurePa := coreVaporPressurePa - (coreVaporPressurePa-ambientVaporPressurePa)*skinMassTransferResistance(
-				skinThermalResistance,
-			)/(skinMassTransferResistance(skinThermalResistance)+unclothedMassTransferResistance)
-			if skinVaporPressurePa > effectiveRelativeHumiditySaline*saturatedVaporPressure(skinTempK) {
-				// Region IV: Skin vapor pressure limited by saline saturation
-				skinTempK, err = numericalSolve(func(skinTemp float64) (float64, error) {
-					return (skinTemp-ambientTempK)/unclothedSkinAirResistance(skinTemp, ambientTempK) +
-						(effectiveRelativeHumiditySaline*saturatedVaporPressure(skinTemp)-ambientVaporPressurePa)/unclothedMassTransferResistance -
-						(metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa)), nil
-				}, 0.0, coreTempK, numericalTolerance, maxIterations)
-				if err != nil {
-					return PhysiologicalState{}, err
-				}
-				skinThermalResistance = (coreTempK - skinTempK) / (metabolicRateWPerM2 - respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))
-				regionName = RegionRsStar
-			}
-		} else {
-			// Region V: Heat stress - core temperature cannot be maintained
-			skinThermalResistance = 0.0
-			regionName = RegionDTcdt
-			// Calculate rate of core temperature rise
-			coreTempRateKS = 1.0 / coreHeatCapacityPerSkinArea * heatFluxNaked
+			regionName = RegionRsStar
 		}
 
 		return PhysiologicalState{
@@ -591,6 +579,106 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 			skinThermalResistance:    skinThermalResistance,
 			coreTempRateKS:           coreTempRateKS,
 		}, nil
+	}
+
+	// Region V: Heat stress - core temperature cannot be maintained
+	skinThermalResistance = 0.0
+	regionName := RegionDTcdt
+	// Calculate rate of core temperature rise
+	coreTempRateKS = 1.0 / coreHeatCapacityPerSkinArea * heatFluxNaked
+
+	return PhysiologicalState{
+		region:                   regionName,
+		clothingCoverageFraction: clothingCoverageFraction,
+		fabricThermalResistance:  fabricThermalResistance,
+		skinThermalResistance:    skinThermalResistance,
+		coreTempRateKS:           coreTempRateKS,
+	}, nil
+}
+
+func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64) (PhysiologicalState, error) {
+	// Calculate initial parameters
+	ambientVaporPressurePa, skinThermalResistance, clothingCoverageFraction, numericalTolerance,
+		unclothedMassTransferResistance, exposedMassTransferResistance, clothedMassTransferResistance,
+		_, coreHeatCapacityPerSkinArea := calculateInitialParameters(ambientTempK, relativeHumidityFraction)
+
+	// Calculate skin and fabric temperatures
+	skinTempK, fabricTempK, err := calculateSkinAndFabricTemperatures(
+		ambientTempK,
+		ambientVaporPressurePa,
+		skinThermalResistance,
+		numericalTolerance,
+		exposedMassTransferResistance,
+		clothedMassTransferResistance,
+	)
+	if err != nil {
+		return PhysiologicalState{}, err
+	}
+
+	// Calculate heat fluxes for different configurations
+	heatFluxExposedSkin, heatFluxMixedClothing, heatFluxNaked := calculateHeatFluxes(
+		ambientTempK,
+		ambientVaporPressurePa,
+		skinTempK,
+		fabricTempK,
+		clothingCoverageFraction,
+		skinThermalResistance,
+		unclothedMassTransferResistance,
+	)
+
+	// Determine which physiological region we're in based on heat flux balance
+	switch {
+	case heatFluxExposedSkin <= 0.0:
+		// Region I: Adjust clothing fraction to maintain thermal equilibrium
+		clothingCoverageFraction = 1.0 - (metabolicRateWPerM2-respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))*skinThermalResistance/(coreTempK-skinTempK)
+		fabricThermalResistance := math.Inf(1) // Infinite resistance (perfect insulation)
+		return PhysiologicalState{
+			region:                   RegionPhi,
+			clothingCoverageFraction: clothingCoverageFraction,
+			fabricThermalResistance:  fabricThermalResistance,
+			skinThermalResistance:    skinThermalResistance,
+			coreTempRateKS:           0.0,
+		}, nil
+
+	case heatFluxMixedClothing <= 0.0:
+		// Region II: Adjust fabric resistance by choosing appropriate clothing
+		effectiveSkinTempK := coreTempK - (metabolicRateWPerM2-respiratoryHeatLoss(ambientTempK, ambientVaporPressurePa))*skinThermalResistance/clothingCoverageFraction +
+			(1.0/clothingCoverageFraction-1.0)*(coreTempK-skinTempK)
+
+		// Solve for fabric temperature with variable fabric resistance
+		fabricTempK, err = numericalSolve(func(fabricTemp float64) (float64, error) {
+			return (fabricTemp-ambientTempK)/clothedSkinAirResistance(fabricTemp, ambientTempK) +
+				(coreVaporPressurePa()-ambientVaporPressurePa)*(fabricTemp-ambientTempK)/((skinMassTransferResistance(skinThermalResistance)+clothedMassTransferResistance)*(fabricTemp-ambientTempK)+lewisNumber*clothedSkinAirResistance(fabricTemp, ambientTempK)*(effectiveSkinTempK-fabricTemp)) -
+				(coreTempK-effectiveSkinTempK)/skinThermalResistance, nil
+		}, ambientTempK, effectiveSkinTempK, numericalTolerance, maxIterations)
+		if err != nil {
+			return PhysiologicalState{}, err
+		}
+
+		// Calculate required fabric resistance
+		fabricThermalResistance := clothedSkinAirResistance(
+			fabricTempK,
+			ambientTempK,
+		) * (effectiveSkinTempK - fabricTempK) / (fabricTempK - ambientTempK)
+		return PhysiologicalState{
+			region:                   RegionRf,
+			clothingCoverageFraction: clothingCoverageFraction,
+			fabricThermalResistance:  fabricThermalResistance,
+			skinThermalResistance:    skinThermalResistance,
+			coreTempRateKS:           0.0,
+		}, nil
+
+	default:
+		// Regions III, IV, and V: Extreme conditions requiring physiological adjustments
+		return handleExtremeThermalConditions(
+			ambientTempK,
+			ambientVaporPressurePa,
+			skinThermalResistance,
+			numericalTolerance,
+			unclothedMassTransferResistance,
+			coreHeatCapacityPerSkinArea,
+			heatFluxNaked,
+		)
 	}
 }
 

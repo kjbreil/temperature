@@ -9,6 +9,10 @@ import (
 	"github.com/kjbreil/temperature/pkg/unit"
 )
 
+const (
+	standardASHRAE = "ashrae"
+)
+
 // Pmv calculates the Predicted Mean Vote (PMV) based on the ASHRAE 55 standard
 // PMV predicts the mean thermal sensation vote on the standard ASHRAE thermal sensation scale
 // Returns a value between -3 (cold) and +3 (hot), where 0 represents thermal neutrality.
@@ -24,29 +28,29 @@ func Pmv(
 	clo := clothingInsulation
 	wme := externalWork
 
-	var f_cl float64
+	var fCl float64
 	pa := rh * 10 * math.Exp(16.6536-4030.183/(tr+235))
 	icl := 0.155 * clo
 	m := met * 58.15
 	w := wme * 58.15
 	mw := m - w
 	if icl <= 0.078 {
-		f_cl = 1 + 1.29*icl
+		fCl = 1 + 1.29*icl
 	} else {
-		f_cl = 1.05 + 0.645*icl
+		fCl = 1.05 + 0.645*icl
 	}
 	hcf := 12.1 * math.Sqrt(vr)
 	hc := hcf
 	taa := tdb + 273
 	tra := tr + 273
-	t_cla := taa + (35.5-tdb)/(3.5*icl+0.1)
-	p1 := icl * f_cl
+	tCla := taa + (35.5-tdb)/(3.5*icl+0.1)
+	p1 := icl * fCl
 	p2 := p1 * 3.96
 	p3 := p1 * 100
 	p4 := p1 * taa
 	p5 := 308.7 - 0.028*mw + p2*math.Pow(float64(tra)/100.0, 4)
-	xn := t_cla / 100
-	xf := t_cla / 50
+	xn := tCla / 100
+	xf := tCla / 50
 	eps := 0.00015
 	n := 0
 	for math.Abs(xn-xf) > eps {
@@ -58,7 +62,7 @@ func Pmv(
 			hc = hcn
 		}
 		xn = (p5 + p4*hc - p2*math.Pow(xf, 4)) / (100 + p3*hc)
-		n += 1
+		n++
 		if n > 150 {
 			panic(fmt.Errorf("StopIteration: %v", "Max iterations exceeded"))
 		}
@@ -71,8 +75,8 @@ func Pmv(
 	}
 	hl3 := 1.7 * 1e-05 * m * (5867 - pa)
 	hl4 := 0.0014 * m * (34 - tdb)
-	hl5 := 3.96 * f_cl * (math.Pow(xn, 4) - math.Pow(float64(tra)/100.0, 4))
-	hl6 := f_cl * hc * (tcl - tdb)
+	hl5 := 3.96 * fCl * (math.Pow(xn, 4) - math.Pow(float64(tra)/100.0, 4))
+	hl6 := fCl * hc * (tcl - tdb)
 	ts := 0.303*math.Exp(-0.036*m) + 0.028
 	pmv := ts * (mw - hl1 - hl2 - hl3 - hl4 - hl5 - hl6)
 	return unit.Round(pmv)
@@ -225,8 +229,8 @@ func AdaptiveThermalHeatBalance(
 func OperativeTemperature(tdb, tr, v float64, standard string) float64 {
 	if strings.ToLower(standard) == "iso" {
 		return (tdb*math.Sqrt(10*v) + tr) / (1 + math.Sqrt(10*v))
-	} else if strings.ToLower(standard) == "ashrae" {
-		a := 0.0
+	} else if strings.ToLower(standard) == standardASHRAE {
+		var a float64
 		if v < 0.6 {
 			a = 0.6
 		} else {
@@ -245,7 +249,6 @@ func OperativeTemperature(tdb, tr, v float64, standard string) float64 {
 func ClothingAdjustment(clo, met float64) float64 {
 	if met > 1 {
 		return clo * (0.6 + 0.4/met)
-	} else {
-		return clo
 	}
+	return clo
 }
