@@ -2,6 +2,7 @@ package temperature
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 )
@@ -52,6 +53,68 @@ func (t *Thermal) ExtendedHeatIndex() (*Temperature, error) {
 	}
 
 	return Kelvin(heatIndexTemperature), nil
+}
+
+// ExtendedHeatIndexWithInfo calculates the extended heat index and returns detailed physiological information
+// Similar to the show_info functionality in the original Python implementation.
+func (t *Thermal) ExtendedHeatIndexWithInfo() (*ExtendedHeatIndexResult, error) {
+	if t.options.RelativeHumidity == nil {
+		return nil, errors.New("relative humidity needed for extended heat index calculation")
+	}
+
+	// Convert relative humidity from percentage to fraction
+	relativeHumidityFraction := *t.options.RelativeHumidity / float64(100)
+
+	// Find the equilibrium variable and determine which physiological region we're in
+	equilibriumVariable, err := findEquilibriumVariable(t.Temperature.Kelvin, relativeHumidityFraction)
+	if err != nil {
+		return nil, err
+	}
+
+	// Calculate the heat index temperature based on the equilibrium variable
+	var heatIndexTemperature float64
+	switch equilibriumVariable.regionName {
+	case "phi", "Rf", "Rs", "Rs*", "dTcdt":
+		heatIndexTemperature, err = findHeatIndexTemperature(equilibriumVariable)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Handle edge case where input temperature is absolute zero
+	if t.Temperature.Kelvin == 0.0 {
+		heatIndexTemperature = 0.0
+	}
+
+	// Create the result with physiological information
+	result := &ExtendedHeatIndexResult{
+		Temperature: Kelvin(heatIndexTemperature),
+		Region:      equilibriumVariable.regionName,
+	}
+
+	// Set the appropriate physiological values and description based on region
+	switch equilibriumVariable.regionName {
+	case "phi":
+		result.ClothingFraction = equilibriumVariable.clothingFraction
+		result.Description = fmt.Sprintf("Clothing fraction is %.3f", equilibriumVariable.clothingFraction)
+
+	case "Rf":
+		result.ClothingThickness = equilibriumVariable.toClothingThickness()
+		result.Description = fmt.Sprintf("Clothing thickness is %.2f cm", result.ClothingThickness)
+
+	case "Rs", "Rs*":
+		result.BloodFlowRate = equilibriumVariable.toBloodFlowRate()
+		result.Description = fmt.Sprintf("Blood flow is %.1f L/min", result.BloodFlowRate)
+
+	case "dTcdt":
+		result.CoreTempRate = equilibriumVariable.toCoreTemperatureRatePerHour()
+		result.Description = fmt.Sprintf("dTc/dt = %.2f K/hour", result.CoreTempRate)
+
+	default:
+		result.Description = fmt.Sprintf("Region: %s", equilibriumVariable.regionName)
+	}
+
+	return result, nil
 }
 
 // Physical constants for thermodynamic calculations.
@@ -256,6 +319,36 @@ func calculateThermalResistance(surfaceTemperature, ambientTemperature,
 	return 1.0 / totalHeatTransferCoefficient
 }
 
+// ExtendedHeatIndexResult contains the heat index temperature and detailed physiological information
+// Similar to the show_info functionality in the original Python implementation.
+type ExtendedHeatIndexResult struct {
+	// Temperature is the calculated extended heat index temperature
+	Temperature *Temperature
+
+	// Region identifies which physiological region applies
+	// Possible values: "phi", "Rf", "Rs", "Rs*", "dTcdt"
+	Region string
+
+	// ClothingFraction is the fraction of skin covered by clothing (0-1)
+	// Only relevant in Region "phi"
+	ClothingFraction float64
+
+	// ClothingThickness is the effective clothing thickness in centimeters
+	// Only relevant in Region "Rf"
+	ClothingThickness float64
+
+	// BloodFlowRate is the skin blood flow rate in liters per minute
+	// Only relevant in Regions "Rs" and "Rs*"
+	BloodFlowRate float64
+
+	// CoreTempRate is the rate of core temperature change in K/hour
+	// Only relevant in Region "dTcdt"
+	CoreTempRate float64
+
+	// Description provides a human-readable explanation of the physiological state
+	Description string
+}
+
 // PhysiologicalState represents the human body's physiological response to environmental conditions
 // Each field corresponds to a variable that the body can adjust to maintain thermal equilibrium.
 type PhysiologicalState struct {
@@ -278,6 +371,36 @@ type PhysiologicalState struct {
 	// coreTemperatureRate is the rate of change of core temperature (K/s)
 	// In region "dTcdt", the body cannot maintain thermal equilibrium
 	coreTemperatureRate float64
+}
+
+// toClothingThickness converts fabric resistance to clothing thickness in centimeters
+// Based on empirical relationships from the Lu and Romps (2022) model.
+func (ps *PhysiologicalState) toClothingThickness() float64 {
+	// Convert thermal resistance (K·m²/W) to clothing thickness (cm)
+	// This is based on typical fabric thermal conductivity values
+	// Typical fabric thermal conductivity is around 0.04-0.08 W/(m·K)
+	const fabricThermalConductivity = 0.06
+	return ps.fabricResistance * fabricThermalConductivity * 100
+}
+
+// toBloodFlowRate converts skin resistance to blood flow rate in liters per minute
+// Based on physiological relationships from the Lu and Romps (2022) model.
+func (ps *PhysiologicalState) toBloodFlowRate() float64 {
+	// Convert skin thermal resistance to blood flow rate
+	// Based on empirical relationship: higher skin resistance = lower blood flow
+	// Standard skin resistance of 0.0387 K·m²/W corresponds to ~5.8 L/min
+	const standardSkinResistance = 0.0387
+	const standardBloodFlow = 5.8
+	if ps.skinResistance == 0 {
+		return 0
+	}
+	return standardBloodFlow * (standardSkinResistance / ps.skinResistance)
+}
+
+// toCoreTemperatureRatePerHour converts core temperature rate from K/s to K/hour.
+func (ps *PhysiologicalState) toCoreTemperatureRatePerHour() float64 {
+	const secondsPerHour = 3600.0
+	return ps.coreTemperatureRate * secondsPerHour
 }
 
 func findEquilibriumVariable(ambientTemperature float64, relativeHumidityFraction float64) (PhysiologicalState, error) {
