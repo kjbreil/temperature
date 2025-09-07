@@ -256,6 +256,47 @@ func calculateThermalResistance(surfaceTempK, ambientTempK,
 	return 1.0 / totalHeatTransferCoefficient
 }
 
+// SurfaceLayer classifies the boundary-layer context used for heat/mass transfer
+// around the skin or clothing. Centralizing these improves readability and keeps
+// coefficients consistent across calculations.
+type SurfaceLayer int
+
+const (
+	SurfaceUnknown   SurfaceLayer = iota
+	SurfaceExposed                // exposed skin in typical conditions
+	SurfaceClothed                // skin covered by fabric/clothing
+	SurfaceUnclothed              // naked skin in stressed/extreme conditions (different flow/view)
+)
+
+// layerProps returns the convective coefficient (W/m²·K) and radiation view factor
+// for a given surface layer.
+func layerProps(layer SurfaceLayer) (hConv float64, viewFactor float64) {
+	switch layer {
+	case SurfaceExposed:
+		return 17.4, 0.85
+	case SurfaceClothed:
+		return 11.6, 0.79
+	case SurfaceUnclothed:
+		return 12.3, 0.8
+	default:
+		// conservative fallback
+		return 12.0, 0.8
+	}
+}
+
+// thermalResistanceForLayer computes the air-side thermal resistance for a layer.
+func thermalResistanceForLayer(surfaceTempK, ambientTempK float64, layer SurfaceLayer) float64 {
+	h, vf := layerProps(layer)
+	return calculateThermalResistance(surfaceTempK, ambientTempK, h, vf)
+}
+
+// massTransferResistanceForLayer returns the air-side mass-transfer resistance (s/m)
+// derived from the same convective coefficient via the Lewis analogy constants used here.
+func massTransferResistanceForLayer(layer SurfaceLayer) float64 {
+	h, _ := layerProps(layer)
+	return 60.6 / h
+}
+
 // Region represents the physiological region classification for thermoregulation.
 // Possible values: phi (behavioral/clothing), Rf (fabric resistance), Rs (skin resistance),
 // Rs* (skin resistance limited by saline saturation), dTcdt (core temp rate cannot be maintained).
@@ -364,11 +405,10 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 	coreTempRateKS := 0.0            // Initial core temperature rate (K/s)
 	numericalTolerance := 1e-08      // Convergence tolerance for numerical solver
 
-	// Mass transfer resistances for different skin configurations
-	// Based on the Lewis analogy relating heat and mass transfer
-	unclothedMassTransferResistance := 60.6 / 12.3 // Mass transfer resistance for unclothed skin (s/m)
-	exposedMassTransferResistance := 60.6 / 17.4   // Mass transfer resistance for exposed skin (s/m)
-	clothedMassTransferResistance := 60.6 / 11.6   // Mass transfer resistance for clothed skin (s/m)
+	// Mass transfer resistances for different skin configurations using centralized layer props
+	unclothedMassTransferResistance := massTransferResistanceForLayer(SurfaceUnclothed)
+	exposedMassTransferResistance := massTransferResistanceForLayer(SurfaceExposed)
+	clothedMassTransferResistance := massTransferResistanceForLayer(SurfaceClothed)
 
 	// Calculate body surface area using the DuBois formula
 	bodySurfaceAreaM2 := 0.202 * math.Pow(averageBodyMassKg, 0.425) * math.Pow(averageBodyHeightM, 0.725)
@@ -790,15 +830,7 @@ func ExtendedHeatIndexWithInfo(temperature temp.Temp, relativeHumidity float64) 
 //     represent a reasonable average for human skin in normal air movement. A larger
 //     convective coefficient means heat is removed more easily (lower resistance).
 func exposedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
-	// Convective heat transfer coefficient for exposed skin (W/(m²·K))
-	convectiveHeatTransferCoefficient := 17.4
-
-	// Radiation view factor for exposed skin (dimensionless)
-	// Accounts for the fraction of radiation exchange with the environment
-	radiationViewFactor := 0.85
-
-	return calculateThermalResistance(skinTempK, ambientTempK,
-		convectiveHeatTransferCoefficient, radiationViewFactor)
+	return thermalResistanceForLayer(skinTempK, ambientTempK, SurfaceExposed)
 }
 
 // clothedSkinAirResistance calculates the thermal resistance of the air boundary layer
@@ -813,16 +845,7 @@ func exposedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
 //     air next to bare skin. The output is a thermal resistance appropriate for a
 //     clothed surface.
 func clothedSkinAirResistance(fabricTempK, ambientTempK float64) float64 {
-	// Convective heat transfer coefficient for clothed skin (W/(m²·K))
-	// Lower than exposed skin due to reduced air movement
-	convectiveHeatTransferCoefficient := 11.6
-
-	// Radiation view factor for clothed skin (dimensionless)
-	// Slightly lower than exposed skin due to clothing geometry
-	radiationViewFactor := 0.79
-
-	return calculateThermalResistance(fabricTempK, ambientTempK,
-		convectiveHeatTransferCoefficient, radiationViewFactor)
+	return thermalResistanceForLayer(fabricTempK, ambientTempK, SurfaceClothed)
 }
 
 // unclothedSkinAirResistance calculates the thermal resistance of the air boundary layer
@@ -837,13 +860,5 @@ func clothedSkinAirResistance(fabricTempK, ambientTempK float64) float64 {
 //     intermediate situation. Use this when modeling naked skin heat exchange under
 //     stressed conditions.
 func unclothedSkinAirResistance(skinTempK, ambientTempK float64) float64 {
-	// Convective heat transfer coefficient for unclothed skin in extreme conditions (W/(m²·K))
-	// Intermediate value between clothed and normal exposed skin
-	convectiveHeatTransferCoefficient := 12.3
-
-	// Radiation view factor for unclothed skin (dimensionless)
-	radiationViewFactor := 0.8
-
-	return calculateThermalResistance(skinTempK, ambientTempK,
-		convectiveHeatTransferCoefficient, radiationViewFactor)
+	return thermalResistanceForLayer(skinTempK, ambientTempK, SurfaceUnclothed)
 }
