@@ -54,27 +54,25 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 	qSensible := 0.0   // total sensible heat loss, W
 	w := 0.0           // skin wettedness
 	set := 0.0         // standard effective temperature
-	eRsw := 0.0        // heat lost by vaporization sweat
-	eDiff := 0.0       // vapor diffusion through skin
-	eMax := 0.0        // maximum evaporative capacity
-	mRsw := 0.0        // regulatory sweating
-	qRes := 0.0        // heat loss due to respiration
-	cRes := 0.0        // convective heat loss respiration
+	var eRsw float64   // heat lost by vaporization sweat
+	var eDiff float64  // vapor diffusion through skin
+	var eMax float64   // maximum evaporative capacity
+	var mRsw float64   // regulatory sweating
+	var qRes float64   // heat loss due to respiration
+	var cRes float64   // convective heat loss respiration
 
 	pressureInAtmospheres := 101325.0 / 101325.0 // p_atm normalized
 	lengthTimeSimulation := 60                   // length time simulation
 	nSimulation := 1
 
 	rClo := 0.155 * clo               // thermal resistance of clothing, °C M²/W
-	fACl := 1.0 + 0.15*clo            // increase in body surface area due to clothing
+	fACL := 1.0 + 0.15*clo            // increase in body surface area due to clothing
 	lr := 2.2 / pressureInAtmospheres // Lewis ratio
 	rm := (met - wme) * metFactor     // metabolic rate
 	m := met * metFactor              // metabolic rate
 
-	eComfort := 0.42 * (rm - metFactor) // evaporative heat loss during comfort
-	if eComfort < 0 {
-		eComfort = 0
-	}
+	// evaporative heat loss during comfort (not used in SET calculation)
+	_ = 0.42 * (rm - metFactor)
 
 	iCl := 1.0 // permeation efficiency of water vapour naked skin
 	if clo > 0 {
@@ -98,13 +96,13 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 
 	hR := 4.7                     // linearized radiative heat transfer coefficient
 	hT := hR + hCc                // sum of convective and radiant heat transfer coefficient W/(m²*K)
-	rA := 1.0 / (fACl * hT)       // resistance of air layer to dry heat
+	rA := 1.0 / (fACL * hT)       // resistance of air layer to dry heat
 	tOp := (hR*tr + hCc*tdb) / hT // operative temperature
 
 	// Calculate vapor pressure
 	vaporPressure := rh * math.Exp(18.6686-4030.183/(tdb+235.0)) / 100.0
 
-	tBody := alfa*tSkin + (1.0-alfa)*tCore // mean body temperature, °C
+	var tBody float64 // mean body temperature, °C
 
 	// Respiration
 	qRes = 0.0023 * m * (44.0 - vaporPressure) // latent heat loss due to respiration
@@ -125,7 +123,7 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 			// 0.73 ratio between radiation area of the body and the body area (standing)
 			hR = 4.0 * 0.95 * sbc * math.Pow((tCl+tr)/2.0+273.15, 3.0) * 0.73
 			hT = hR + hCc
-			rA = 1.0 / (fACl * hT)
+			rA = 1.0 / (fACL * hT)
 			tOp = (hR*tr + hCc*tdb) / hT
 			tClNew := (rA*tSkin + rClo*tOp) / (rA + rClo)
 			if math.Abs(tClNew-tCl) <= 0.01 {
@@ -135,7 +133,11 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 			nIterations++
 
 			if nIterations > iterationLimit {
-				return temp.Temp{}
+				return temp.Temp{
+					Celsius:    0,
+					Fahrenheit: 0,
+					Kelvin:     0,
+				}
 			}
 		}
 
@@ -148,8 +150,8 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 		tcCr := 0.97 * (1.0 - alfa) * bodyWeight        // thermal capacity core
 		dTSk := (sSkin * 1.8258) / (tcSk * 60.0)        // rate of change skin temperature °C per minute
 		dTCr := (sCore * 1.8258) / (tcCr * 60.0)        // rate of change core temperature °C per minute
-		tSkin = tSkin + dTSk
-		tCore = tCore + dTCr
+		tSkin += dTSk
+		tCore += dTCr
 		tBody = alfa*tSkin + (1.0-alfa)*tCore
 
 		// Thermoregulatory control signals
@@ -170,7 +172,7 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 			mRsw = 500.0
 		}
 		eRsw = 0.68 * mRsw             // heat lost by vaporization sweat
-		rEa := 1.0 / (lr * fACl * hCc) // evaporative resistance air layer
+		rEa := 1.0 / (lr * fACL * hCc) // evaporative resistance air layer
 		rEcl := rClo / (lr * iCl)
 		_ = rm - qRes - cRes - qSensible // evaporative heat loss required for tmp regulation (not used in SET calc)
 		eMax = (math.Exp(18.6686-4030.183/(tSkin+235.0)) - vaporPressure) / (rEa + rEcl)
@@ -191,8 +193,9 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 			eRsw = 0
 			w = wMax
 		}
-		eSkin = eRsw + eDiff                 // total evaporative heat loss sweating and vapor diffusion
-		mRsw = eRsw / 0.68                   // back calculating the mass of regulatory sweating
+		eSkin = eRsw + eDiff // total evaporative heat loss sweating and vapor diffusion
+		// back calculating the mass of regulatory sweating (not used further)
+		_ = eRsw / 0.68
 		metShivering := 19.4 * colds * cCold // met shivering W/m²
 		m = rm + metShivering
 		alfa = 0.0417737 + 0.7451833/(mBl+0.585417)
@@ -216,12 +219,12 @@ func SET(temperature temp.Temp, relativeHumidity, relativeAirSpeed float64) temp
 	hTS := hCS + hRS                                              // sum of convective and radiant heat transfer coefficient W/(m²*K)
 	rCloS := 1.52/((met-wme/metFactor)+0.6944) - 0.1835           // thermal resistance of clothing, °C M²/W
 	rClS := 0.155 * rCloS                                         // thermal insulation of the clothing in M²K/W
-	fAClS := 1.0 + kClo*rCloS                                     // increase in body surface area due to clothing
-	fClS := 1.0 / (1.0 + 0.155*fAClS*hTS*rCloS)                   // ratio of surface clothed body over nude body
+	fACLS := 1.0 + kClo*rCloS                                     // increase in body surface area due to clothing
+	fClS := 1.0 / (1.0 + 0.155*fACLS*hTS*rCloS)                   // ratio of surface clothed body over nude body
 	iMS := 0.45                                                   // permeation efficiency of water vapour through the clothing layer
 	iClS := iMS * hCS / hTS * (1.0 - fClS) / (hCS/hTS - fClS*iMS) // clothing vapor permeation efficiency
-	rAS := 1.0 / (fAClS * hTS)                                    // resistance of air layer to dry heat
-	rEaS := 1.0 / (lr * fAClS * hCS)
+	rAS := 1.0 / (fACLS * hTS)                                    // resistance of air layer to dry heat
+	rEaS := 1.0 / (lr * fACLS * hCS)
 	rEclS := rClS / (lr * iClS)
 	hDS := 1.0 / (rAS + rClS)
 	hES := 1.0 / (rEaS + rEclS)
