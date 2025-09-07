@@ -52,7 +52,7 @@ func (t Temp) GreaterThan(c Temp) bool {
 
 // PressureSaturation calculates vapour pressure of water at different temperatures
 // Requires the air temperature only.
-func (t *Temp) PressureSaturation() float64 {
+func (t Temp) PressureSaturation() float64 {
 	unroundedKelvin := t.Celsius + 273.15
 	c1 := -5674.5359
 	c2 := 6.3925247
