@@ -1,8 +1,13 @@
 package temp
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/kjbreil/temperature/pkg/unit"
+)
 
 func TestTemperature_PressureSaturation(t1 *testing.T) {
+	unit.Multiple = 100
 	tests := []struct {
 		name    string
 		celsius float64

@@ -3,6 +3,7 @@ package unit
 import "testing"
 
 func Test_fahrenheitToCelsius(t *testing.T) {
+	Multiple = 100
 	tests := []struct {
 		name string
 		f    float64
