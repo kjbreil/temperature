@@ -2773,7 +2773,6 @@ func TestAdaptiveThermalHeatBalance(t *testing.T) {
 	relativeHumidity := 50.0
 	relativeAirSpeed := 0.1
 	metabolicRate := 1.4
-	clothingInsulation := 0.5
 	externalWork := 0.0
 	runningMean := temp.Celsius(20.0)
 
@@ -2783,7 +2782,6 @@ func TestAdaptiveThermalHeatBalance(t *testing.T) {
 		relativeHumidity,
 		relativeAirSpeed,
 		metabolicRate,
-		clothingInsulation,
 		externalWork,
 		runningMean,
 	)

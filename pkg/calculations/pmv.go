@@ -195,7 +195,7 @@ func AdaptiveASHRAEF(
 // This accounts for behavioral and physiological adaptations in buildings.
 func AdaptiveThermalHeatBalance(
 	temperature, meanRadiantTemp temp.Temp,
-	relativeHumidity, relativeAirSpeed, metabolicRate, clothingInsulation, externalWork float64,
+	relativeHumidity, relativeAirSpeed, metabolicRate, externalWork float64,
 	runningMean temp.Temp,
 ) float64 {
 	met := metabolicRate

@@ -291,7 +291,7 @@ const (
 
 // layerProps returns the convective coefficient (W/m²·K) and radiation view factor
 // for a given surface layer.
-func layerProps(layer SurfaceLayer) (hConv float64, viewFactor float64) {
+func layerProps(layer SurfaceLayer) (float64, float64) {
 	switch layer {
 	case SurfaceExposed:
 		return 17.4, 0.85
@@ -532,12 +532,13 @@ func calculateHeatFluxes(
 
 // handleExtremeThermalConditions handles regions III, IV, and V for extreme thermal conditions.
 func handleExtremeThermalConditions(
-	ambientTempK, ambientVaporPressurePa, skinThermalResistance, numericalTolerance float64,
+	ambientTempK, ambientVaporPressurePa, numericalTolerance float64,
 	unclothedMassTransferResistance, coreHeatCapacityPerSkinArea, heatFluxNaked float64,
 ) (PhysiologicalState, error) {
 	fabricThermalResistance := 0.0
 	clothingCoverageFraction := 0.84 // Standard clothing fraction
 	coreTempRateKS := 0.0
+	var skinThermalResistance float64
 
 	if heatFluxNaked < 0.0 {
 		// Region III or IV: Adjust skin resistance (blood flow)
@@ -673,7 +674,6 @@ func findEquilibriumState(ambientTempK float64, relativeHumidityFraction float64
 		return handleExtremeThermalConditions(
 			ambientTempK,
 			ambientVaporPressurePa,
-			skinThermalResistance,
 			numericalTolerance,
 			unclothedMassTransferResistance,
 			coreHeatCapacityPerSkinArea,
@@ -856,7 +856,7 @@ func numericalSolve(
 			functionValueUpper = functionValueMid
 		} else {
 			lowerBound = midpoint
-			functionValueLower = functionValueMid
+			// functionValueLower assignment removed as it's never used after this point
 		}
 
 		// Check convergence
