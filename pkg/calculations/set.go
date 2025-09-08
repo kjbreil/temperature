@@ -283,7 +283,7 @@ type simState struct {
 	tdb, tr, airSpeed, met, clo, rh, wme float64
 	// Parameters/constants reused across steps
 	metFactor, bodyWeight, lr, rClo, fACL, iCl, wMax, hCc, vaporPressure, rm float64
-	sbc float64
+	sbc                                                                      float64
 	// Dynamic state
 	tSkin, tCore, mBl, alfa float64
 	eSkin, qSensible, hR, w float64
