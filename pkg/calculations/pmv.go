@@ -11,6 +11,7 @@ import (
 
 const (
 	standardASHRAE = "ashrae"
+	standardISO    = "iso"
 
 	// Constants for magic number fixes.
 	humidityConversionFactor  = 10.0     // conversion factor for humidity
@@ -100,6 +101,16 @@ const (
 	clothingAdjustCoeff1    = 0.6        // clothing adjustment coefficient 1
 	clothingAdjustCoeff2    = 0.4        // clothing adjustment coefficient 2
 	clothingAdjustThreshold = 1          // clothing adjustment threshold
+
+	// EN 16798-1 adaptive model coefficients.
+	enComfortTempCoeff  = 0.33 // coefficient for running mean temperature
+	enComfortTempBase   = 18.8 // base temperature offset
+	enCatILowerOffset   = 3.0  // Category I lower offset
+	enCatIUpperOffset   = 2.0  // Category I upper offset (plus CE)
+	enCatIILowerOffset  = 4.0  // Category II lower offset
+	enCatIIUpperOffset  = 3.0  // Category II upper offset (plus CE)
+	enCatIIILowerOffset = 5.0  // Category III lower offset
+	enCatIIIUpperOffset = 4.0  // Category III upper offset (plus CE)
 )
 
 // Pmv calculates the Predicted Mean Vote (PMV) based on the ASHRAE 55 standard
@@ -282,6 +293,83 @@ func AdaptiveASHRAEF(
 		), acceptability80, acceptability90
 }
 
+// AdaptiveEN implements the EN 16798-1 adaptive comfort model (Categories I/II/III).
+// Returns comfort temperature, Category I/II/III lower and upper limits, and acceptability flags.
+// The operative temperature calculation can follow either "iso" or "ashrae" conventions via the standard parameter.
+func AdaptiveEN(
+	temperature, meanRadiantTemp temp.Temp,
+	relativeAirSpeed float64,
+	runningMean temp.Temp,
+	standard string,
+) (float64, float64, float64, float64, float64, float64, float64, bool, bool, bool) {
+	tdb := temperature.Celsius
+	tr := meanRadiantTemp.Celsius
+	v := relativeAirSpeed
+	tRunningMean := runningMean.Celsius
+
+	// Operative temperature per selected standard (EN recommends ISO formulation)
+	to := OperativeTemperature(tdb, tr, v, standard)
+
+	// Cooling effect (ce) of elevated air speed when to > 25 °C
+	ce := 0.0
+	if v >= ashreAirSpeedThreshold1 && to >= airSpeedThresholdHigh {
+		ce = markerValue // 999 sentinel to follow staged assignment as in ASHRAE model
+	}
+	if v < airSpeedThreshold09 && ce == markerValue {
+		ce = ceValue12
+	}
+	if v < airSpeedThreshold12 && ce == markerValue {
+		ce = ceValue18
+	}
+	if ce == markerValue {
+		ce = ceValue22
+	}
+
+	// Comfort temperature per EN 16798-1
+	tCmf := enComfortTempCoeff*tRunningMean + enComfortTempBase
+
+	// Category limits
+	tCmfILow := tCmf - enCatILowerOffset
+	tCmfIILow := tCmf - enCatIILowerOffset
+	tCmfIIILow := tCmf - enCatIIILowerOffset
+	tCmfIUp := tCmf + enCatIUpperOffset + ce
+	tCmfIIUp := tCmf + enCatIIUpperOffset + ce
+	tCmfIIIUp := tCmf + enCatIIIUpperOffset + ce
+
+	// Acceptability checks
+	acceptI := tCmfILow <= to && to <= tCmfIUp
+	acceptII := tCmfIILow <= to && to <= tCmfIIUp
+	acceptIII := tCmfIIILow <= to && to <= tCmfIIIUp
+
+	return unit.Round(tCmf),
+		unit.Round(tCmfILow), unit.Round(tCmfIUp),
+		unit.Round(tCmfIILow), unit.Round(tCmfIIUp),
+		unit.Round(tCmfIIILow), unit.Round(tCmfIIIUp),
+		acceptI, acceptII, acceptIII
+}
+
+// AdaptiveENF same as AdaptiveEN but returns values in Fahrenheit.
+func AdaptiveENF(
+	temperature, meanRadiantTemp temp.Temp,
+	relativeAirSpeed float64,
+	runningMean temp.Temp,
+	standard string,
+) (float64, float64, float64, float64, float64, float64, float64, bool, bool, bool) {
+	tCmf, iLow, iUp, iiLow, iiUp, iiiLow, iiiUp, accI, accII, accIII := AdaptiveEN(
+		temperature,
+		meanRadiantTemp,
+		relativeAirSpeed,
+		runningMean,
+		standard,
+	)
+
+	return unit.CelsiusToFahrenheit(tCmf),
+		unit.CelsiusToFahrenheit(iLow), unit.CelsiusToFahrenheit(iUp),
+		unit.CelsiusToFahrenheit(iiLow), unit.CelsiusToFahrenheit(iiUp),
+		unit.CelsiusToFahrenheit(iiiLow), unit.CelsiusToFahrenheit(iiiUp),
+		accI, accII, accIII
+}
+
 // AdaptiveThermalHeatBalance calculates the adaptive thermal heat balance
 // This accounts for behavioral and physiological adaptations in buildings.
 func AdaptiveThermalHeatBalance(
@@ -321,7 +409,7 @@ func AdaptiveThermalHeatBalance(
 // OperativeTemperature calculates the operative temperature
 // Combines air temperature and mean radiant temperature based on air movement.
 func OperativeTemperature(tdb, tr, v float64, standard string) float64 {
-	if strings.ToLower(standard) == "iso" {
+	if strings.ToLower(standard) == standardISO {
 		return (tdb*math.Sqrt(isoAirSpeedCoeff*v) + tr) / (1 + math.Sqrt(isoAirSpeedCoeff*v))
 	} else if strings.ToLower(standard) == standardASHRAE {
 		var a float64
