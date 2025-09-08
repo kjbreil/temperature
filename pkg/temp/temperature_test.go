@@ -7,7 +7,10 @@ import (
 )
 
 func TestTemperature_PressureSaturation(t1 *testing.T) {
+	// Set the same rounding precision as the original tests
+	originalMultiple := unit.Multiple
 	unit.Multiple = 100
+	defer func() { unit.Multiple = originalMultiple }()
 	tests := []struct {
 		name    string
 		celsius float64

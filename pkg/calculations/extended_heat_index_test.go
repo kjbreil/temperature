@@ -8,7 +8,10 @@ import (
 )
 
 func TestThermal_ExtendedHeatIndex(t1 *testing.T) {
+	// Set the same rounding precision as the original tests
+	originalMultiple := unit.Multiple
 	unit.Multiple = 1000
+	defer func() { unit.Multiple = originalMultiple }()
 	type args struct {
 		Kelvin   float64
 		Humidity float64

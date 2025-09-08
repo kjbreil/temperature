@@ -11,6 +11,95 @@ import (
 
 const (
 	standardASHRAE = "ashrae"
+
+	// Constants for magic number fixes.
+	humidityConversionFactor  = 10.0     // conversion factor for humidity
+	expCoeff1                 = 16.6536  // exponential coefficient 1
+	expCoeff2                 = 4030.183 // exponential coefficient 2
+	tempOffset                = 235.0    // temperature offset
+	clothingThermalResistance = 0.155    // clothing thermal resistance
+	metToWattConversion       = 58.15    // metabolic rate conversion
+	clothingThreshold         = 0.078    // clothing threshold
+	baseClothingFactor        = 1.0      // base clothing factor
+	clothingCoeff1            = 1.29     // clothing coefficient 1
+	clothingCoeff2            = 1.05     // clothing coefficient 2
+	clothingCoeff3            = 0.645    // clothing coefficient 3
+	convectiveHeatCoeff       = 12.1     // convective heat coefficient
+	celsiusToKelvin           = 273      // Celsius to Kelvin
+	skinTempCoeff             = 35.5     // skin temperature coefficient
+	thermalCoeff1             = 3.5      // thermal coefficient 1
+	thermalCoeff2             = 0.1      // thermal coefficient 2
+	radiativeCoeff            = 3.96     // radiative coefficient
+	hundredConstant           = 100.0    // hundred constant
+	thermalCoeff3             = 308.7    // thermal coefficient 3
+	thermalCoeff4             = 0.028    // thermal coefficient 4
+	powerExponent             = 4.0      // power exponent
+	maxPMVIterations          = 150      // max iterations
+	iterationBlend            = 2.0      // iteration blend factor
+	naturalConvectionCoeff    = 2.38     // natural convection coefficient
+	powerExp025               = 0.25     // 0.25 power exponent
+	fiftyConstant             = 50.0     // fifty constant
+	markerValue               = 999      // marker value
+	comfortTempCoeff1         = 0.31     // comfort temperature coefficient
+	comfortTempCoeff2         = 17.8     // comfort temperature coefficient
+	comfortBand80Upper        = 3.5      // 80% comfort band upper
+	comfortBand90Upper        = 2.5      // 90% comfort band upper
+	isoAirSpeedCoeff          = 10.0     // ISO air speed coefficient
+	ashreAirSpeedThreshold1   = 0.6      // ASHRAE air speed threshold 1
+	ashreAirSpeedThreshold2   = 0.2      // ASHRAE air speed threshold 2
+
+	// Additional constants for remaining magic numbers.
+	convergenceEpsilon      = 0.00015    // convergence epsilon
+	tcl100Constant          = 100        // tcl calculation constant
+	tclKelvinOffset         = 273        // tcl Kelvin offset
+	hl1Coeff1               = 3.05       // heat loss coefficient 1
+	hl1Coeff2               = 0.001      // heat loss coefficient 2
+	hl1Const1               = 5733       // heat loss constant 1
+	hl1Coeff3               = 6.99       // heat loss coefficient 3
+	hl2Threshold            = 58.15      // heat loss 2 threshold
+	hl2Coeff                = 0.42       // heat loss 2 coefficient
+	hl3Coeff1               = 1.7        // heat loss 3 coefficient 1
+	hl3Coeff2               = 1e-05      // heat loss 3 coefficient 2
+	hl3Const                = 5867       // heat loss 3 constant
+	hl4Coeff                = 0.0014     // heat loss 4 coefficient
+	hl4TempConst            = 34         // heat loss 4 temperature constant
+	hl5RadiativeCoeff       = 3.96       // heat loss 5 radiative coefficient
+	hl5PowerExp             = 4          // heat loss 5 power exponent
+	hl5DivisorConst         = 100.0      // heat loss 5 divisor constant
+	tsCoeff1                = 0.303      // thermal sensation coefficient 1
+	tsCoeff2                = -0.036     // thermal sensation coefficient 2
+	tsCoeff3                = 0.028      // thermal sensation coefficient 3
+	ppdConst1               = 100.0      // PPD constant 1
+	ppdConst2               = 95.0       // PPD constant 2
+	ppdExpCoeff1            = -0.03353   // PPD exponential coefficient 1
+	ppdExpCoeff2            = -0.2179    // PPD exponential coefficient 2
+	ppdPowerExp1            = 4.0        // PPD power exponent 1
+	ppdPowerExp2            = 2.0        // PPD power exponent 2
+	airSpeedThresholdHigh   = 25.0       // high air speed threshold
+	airSpeedThreshold09     = 0.9        // air speed threshold 0.9
+	airSpeedThreshold12     = 1.2        // air speed threshold 1.2
+	ceValue12               = 1.2        // cooling effect value 1.2
+	ceValue18               = 1.8        // cooling effect value 1.8
+	ceValue22               = 2.2        // cooling effect value 2.2
+	thermalAdaptCoeff1      = 0.234      // thermal adaptation coefficient 1
+	thermalAdaptCoeff2      = 58.2       // thermal adaptation coefficient 2
+	cloAdaptCoeff1          = 10         // clothing adaptation coefficient 1
+	cloAdaptBase            = -0.17168   // clothing adaptation base
+	cloAdaptCoeff2          = -0.000485  // clothing adaptation coefficient 2
+	cloAdaptCoeff3          = 0.08176    // clothing adaptation coefficient 3
+	cloAdaptCoeff4          = -0.00527   // clothing adaptation coefficient 4
+	athbCoeff1              = 1.484      // ATHB coefficient 1
+	athbCoeff2              = 0.0276     // ATHB coefficient 2
+	athbCoeff3              = -0.9602    // ATHB coefficient 3
+	athbCoeff4              = -0.0342    // ATHB coefficient 4
+	athbCoeff5              = 0.0002264  // ATHB coefficient 5
+	athbCoeff6              = 0.018696   // ATHB coefficient 6
+	athbCoeff7              = -0.0002909 // ATHB coefficient 7
+	operativeAirSpeedCoeff  = 0.7        // operative air speed coefficient
+	operativeAirSpeedAlt    = 0.5        // operative air speed alternative
+	clothingAdjustCoeff1    = 0.6        // clothing adjustment coefficient 1
+	clothingAdjustCoeff2    = 0.4        // clothing adjustment coefficient 2
+	clothingAdjustThreshold = 1          // clothing adjustment threshold
 )
 
 // Pmv calculates the Predicted Mean Vote (PMV) based on the ASHRAE 55 standard
@@ -29,55 +118,55 @@ func Pmv(
 	wme := externalWork
 
 	var fCl float64
-	pa := rh * 10 * math.Exp(16.6536-4030.183/(tr+235))
-	icl := 0.155 * clo
-	m := met * 58.15
-	w := wme * 58.15
+	pa := rh * humidityConversionFactor * math.Exp(expCoeff1-expCoeff2/(tr+tempOffset))
+	icl := clothingThermalResistance * clo
+	m := met * metToWattConversion
+	w := wme * metToWattConversion
 	mw := m - w
-	if icl <= 0.078 {
-		fCl = 1 + 1.29*icl
+	if icl <= clothingThreshold {
+		fCl = baseClothingFactor + clothingCoeff1*icl
 	} else {
-		fCl = 1.05 + 0.645*icl
+		fCl = clothingCoeff2 + clothingCoeff3*icl
 	}
-	hcf := 12.1 * math.Sqrt(vr)
+	hcf := convectiveHeatCoeff * math.Sqrt(vr)
 	hc := hcf
-	taa := tdb + 273
-	tra := tr + 273
-	tCla := taa + (35.5-tdb)/(3.5*icl+0.1)
+	taa := tdb + celsiusToKelvin
+	tra := tr + celsiusToKelvin
+	tCla := taa + (skinTempCoeff-tdb)/(thermalCoeff1*icl+thermalCoeff2)
 	p1 := icl * fCl
-	p2 := p1 * 3.96
-	p3 := p1 * 100
+	p2 := p1 * radiativeCoeff
+	p3 := p1 * hundredConstant
 	p4 := p1 * taa
-	p5 := 308.7 - 0.028*mw + p2*math.Pow(float64(tra)/100.0, 4)
-	xn := tCla / 100
-	xf := tCla / 50
-	eps := 0.00015
+	p5 := thermalCoeff3 - thermalCoeff4*mw + p2*math.Pow(float64(tra)/hundredConstant, powerExponent)
+	xn := tCla / hundredConstant
+	xf := tCla / fiftyConstant
+	eps := convergenceEpsilon
 	n := 0
 	for math.Abs(xn-xf) > eps {
-		xf = (xf + xn) / 2
-		hcn := 2.38 * math.Pow(math.Abs(100.0*xf-taa), 0.25)
+		xf = (xf + xn) / iterationBlend
+		hcn := naturalConvectionCoeff * math.Pow(math.Abs(hundredConstant*xf-taa), powerExp025)
 		if hcf > hcn {
 			hc = hcf
 		} else {
 			hc = hcn
 		}
-		xn = (p5 + p4*hc - p2*math.Pow(xf, 4)) / (100 + p3*hc)
+		xn = (p5 + p4*hc - p2*math.Pow(xf, powerExponent)) / (hundredConstant + p3*hc)
 		n++
-		if n > 150 {
+		if n > maxPMVIterations {
 			panic(fmt.Errorf("StopIteration: %v", "Max iterations exceeded"))
 		}
 	}
-	tcl := 100*xn - 273
-	hl1 := 3.05 * 0.001 * float64(5733-6.99*mw-pa)
+	tcl := tcl100Constant*xn - tclKelvinOffset
+	hl1 := hl1Coeff1 * hl1Coeff2 * float64(hl1Const1-hl1Coeff3*mw-pa)
 	hl2 := 0.0
-	if mw > 58.15 {
-		hl2 = 0.42 * (mw - 58.15)
+	if mw > hl2Threshold {
+		hl2 = hl2Coeff * (mw - hl2Threshold)
 	}
-	hl3 := 1.7 * 1e-05 * m * (5867 - pa)
-	hl4 := 0.0014 * m * (34 - tdb)
-	hl5 := 3.96 * fCl * (math.Pow(xn, 4) - math.Pow(float64(tra)/100.0, 4))
+	hl3 := hl3Coeff1 * hl3Coeff2 * m * (hl3Const - pa)
+	hl4 := hl4Coeff * m * (hl4TempConst - tdb)
+	hl5 := hl5RadiativeCoeff * fCl * (math.Pow(xn, hl5PowerExp) - math.Pow(float64(tra)/hl5DivisorConst, hl5PowerExp))
 	hl6 := fCl * hc * (tcl - tdb)
-	ts := 0.303*math.Exp(-0.036*m) + 0.028
+	ts := tsCoeff1*math.Exp(tsCoeff2*m) + tsCoeff3
 	pmv := ts * (mw - hl1 - hl2 - hl3 - hl4 - hl5 - hl6)
 	return unit.Round(pmv)
 }
@@ -98,7 +187,9 @@ func PmvPpd(
 		clothingInsulation,
 		externalWork,
 	)
-	ppd := 100.0 - 95.0*math.Exp(-0.03353*math.Pow(pmv, 4.0)-0.2179*math.Pow(pmv, 2.0))
+	ppd := ppdConst1 - ppdConst2*math.Exp(
+		ppdExpCoeff1*math.Pow(pmv, ppdPowerExp1)+ppdExpCoeff2*math.Pow(pmv, ppdPowerExp2),
+	)
 	return pmv, unit.Round(ppd)
 }
 
@@ -137,26 +228,26 @@ func AdaptiveASHRAE(
 	to := OperativeTemperature(tdb, tr, v, standard)
 	ce := 0.0
 
-	if v >= 0.6 && to >= 25.0 {
+	if v >= ashreAirSpeedThreshold1 && to >= airSpeedThresholdHigh {
 		ce = 999
 	}
-	if v < 0.9 && ce == 999 {
-		ce = 1.2
+	if v < airSpeedThreshold09 && ce == markerValue {
+		ce = ceValue12
 	}
-	if v < 1.2 && ce == 999 {
-		ce = 1.8
+	if v < airSpeedThreshold12 && ce == markerValue {
+		ce = ceValue18
 	}
-	if ce == 999 {
-		ce = 2.2
+	if ce == markerValue {
+		ce = ceValue22
 	}
 
-	tCmf := 0.31*tRunningMean + 17.8
+	tCmf := comfortTempCoeff1*tRunningMean + comfortTempCoeff2
 
 	tCmf = math.Round(tCmf)
-	tmpCmf80Low := tCmf - 3.5
-	tmpCmf90Low := tCmf - 2.5
-	tmpCmf80Up := tCmf + 3.5 + ce
-	tmpCmf90Up := tCmf + 2.5 + ce
+	tmpCmf80Low := tCmf - comfortBand80Upper
+	tmpCmf90Low := tCmf - comfortBand90Upper
+	tmpCmf80Up := tCmf + comfortBand80Upper + ce
+	tmpCmf90Up := tCmf + comfortBand90Upper + ce
 	acceptability80 := tmpCmf80Low <= to && to <= tmpCmf80Up
 	acceptability90 := tmpCmf90Low <= to && to <= tmpCmf90Up
 
@@ -201,10 +292,13 @@ func AdaptiveThermalHeatBalance(
 	met := metabolicRate
 	tRunningMean := runningMean.Celsius
 
-	metAdapted := met - 0.234*tRunningMean/58.2
+	metAdapted := met - thermalAdaptCoeff1*tRunningMean/thermalAdaptCoeff2
 
 	// Calculate clothing adaptation
-	cloAdapted := math.Pow(10, -0.17168-0.000485*tRunningMean+0.08176*metAdapted-0.00527*tRunningMean*metAdapted)
+	cloAdapted := math.Pow(
+		cloAdaptCoeff1,
+		cloAdaptBase+cloAdaptCoeff2*tRunningMean+cloAdaptCoeff3*metAdapted+cloAdaptCoeff4*tRunningMean*metAdapted,
+	)
 
 	// Calculate PMV with adapted parameters
 	pmvRes := Pmv(
@@ -217,9 +311,9 @@ func AdaptiveThermalHeatBalance(
 		externalWork,
 	)
 
-	ts := 0.303*math.Exp(-0.036*metAdapted*58.15) + 0.028
+	ts := tsCoeff1*math.Exp(tsCoeff2*metAdapted*metToWattConversion) + tsCoeff3
 	lAdapted := pmvRes / ts
-	athb := 1.484 + 0.0276*lAdapted - 0.9602*metAdapted - 0.0342*tRunningMean + 0.0002264*lAdapted*tRunningMean + 0.018696*metAdapted*tRunningMean - 0.0002909*lAdapted*metAdapted*tRunningMean
+	athb := athbCoeff1 + athbCoeff2*lAdapted + athbCoeff3*metAdapted + athbCoeff4*tRunningMean + athbCoeff5*lAdapted*tRunningMean + athbCoeff6*metAdapted*tRunningMean + athbCoeff7*lAdapted*metAdapted*tRunningMean
 
 	return unit.Round(athb)
 }
@@ -228,16 +322,16 @@ func AdaptiveThermalHeatBalance(
 // Combines air temperature and mean radiant temperature based on air movement.
 func OperativeTemperature(tdb, tr, v float64, standard string) float64 {
 	if strings.ToLower(standard) == "iso" {
-		return (tdb*math.Sqrt(10*v) + tr) / (1 + math.Sqrt(10*v))
+		return (tdb*math.Sqrt(isoAirSpeedCoeff*v) + tr) / (1 + math.Sqrt(isoAirSpeedCoeff*v))
 	} else if strings.ToLower(standard) == standardASHRAE {
 		var a float64
-		if v < 0.6 {
-			a = 0.6
+		if v < ashreAirSpeedThreshold1 {
+			a = ashreAirSpeedThreshold1
 		} else {
-			a = 0.7
+			a = operativeAirSpeedCoeff
 		}
-		if v < 0.2 {
-			a = 0.5
+		if v < ashreAirSpeedThreshold2 {
+			a = operativeAirSpeedAlt
 		}
 
 		return (a * tdb) + (1-a)*tr
@@ -247,8 +341,8 @@ func OperativeTemperature(tdb, tr, v float64, standard string) float64 {
 
 // ClothingAdjustment adjusts clothing insulation based on metabolic rate.
 func ClothingAdjustment(clo, met float64) float64 {
-	if met > 1 {
-		return clo * (0.6 + 0.4/met)
+	if met > clothingAdjustThreshold {
+		return clo * (clothingAdjustCoeff1 + clothingAdjustCoeff2/met)
 	}
 	return clo
 }
