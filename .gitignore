@@ -23,3 +23,4 @@ go.work
 /.idea
 /.serena
 /CLAUDE.md
+.DS_Store
