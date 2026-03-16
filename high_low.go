@@ -31,3 +31,8 @@ func (tm TimeMap) HighLow() *HighLow {
 	}
 	return hl
 }
+
+// Mean returns the mean temperature between High and Low
+func (hl *HighLow) Mean() *Temperature {
+	return Celsius((hl.High.Celsius + hl.Low.Celsius) / 2)
+}

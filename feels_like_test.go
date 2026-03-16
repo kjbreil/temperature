@@ -324,3 +324,86 @@ func TestThermal_PyThermalComfortModels(t1 *testing.T) {
 		})
 	}
 }
+
+func TestThermal_RecommendedTemperature(t *testing.T) {
+	tests := []struct {
+		name        string
+		celsius     float64
+		humidity    float64
+		outdoorHigh float64
+		outdoorLow  float64
+		wantCelsius float64
+		wantErr     bool
+	}{
+		{
+			name:        "mean outdoor equals baseline",
+			celsius:     21,
+			humidity:    50,
+			outdoorHigh: 25,
+			outdoorLow:  15,
+			// mean outdoor = 20, AT + (20 - 20) = AT + 0 = 21.105
+			wantCelsius: 21.105,
+			wantErr:     false,
+		},
+		{
+			name:        "warm outdoor",
+			celsius:     21,
+			humidity:    50,
+			outdoorHigh: 35,
+			outdoorLow:  25,
+			// mean outdoor = 30, AT + (30 - 20) = AT + 10 = 31.105
+			wantCelsius: 31.105,
+			wantErr:     false,
+		},
+		{
+			name:        "cold outdoor",
+			celsius:     21,
+			humidity:    50,
+			outdoorHigh: 10,
+			outdoorLow:  0,
+			// mean outdoor = 5, AT + (5 - 20) = AT - 15 = 6.105
+			wantCelsius: 6.105,
+			wantErr:     false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			thermal := NewThermal(Celsius(tt.celsius)).RelativeHumidity(tt.humidity)
+			outdoor := &HighLow{
+				High: Celsius(tt.outdoorHigh),
+				Low:  Celsius(tt.outdoorLow),
+			}
+			got, err := thermal.RecommendedTemperature(outdoor)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("RecommendedTemperature() error = %v, wantErr %v", err, tt.wantErr)
+				return
+			}
+			if got.Celsius != tt.wantCelsius {
+				t.Errorf("RecommendedTemperature() got = %v, want %v", got.Celsius, tt.wantCelsius)
+			}
+		})
+	}
+}
+
+func TestHighLow_Mean(t *testing.T) {
+	tests := []struct {
+		name        string
+		high        float64
+		low         float64
+		wantCelsius float64
+	}{
+		{name: "symmetric", high: 30, low: 10, wantCelsius: 20},
+		{name: "same", high: 20, low: 20, wantCelsius: 20},
+		{name: "negative low", high: 5, low: -5, wantCelsius: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hl := &HighLow{High: Celsius(tt.high), Low: Celsius(tt.low)}
+			got := hl.Mean()
+			if got.Celsius != tt.wantCelsius {
+				t.Errorf("Mean() got = %v, want %v", got.Celsius, tt.wantCelsius)
+			}
+		})
+	}
+}

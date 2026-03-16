@@ -51,6 +51,18 @@ func (t *Thermal) Humidex() (*Temperature, error) {
 	return Celsius(hd), nil
 }
 
+// RecommendedTemperature calculates a recommended temperature adjustment based on outdoor
+// mean temperature. The formula is AT + (mean_outdoor - 20), where mean_outdoor is the
+// average of the outdoor high and low temperatures and 20°C is the comfort baseline.
+func (t *Thermal) RecommendedTemperature(outdoor *HighLow) (*Temperature, error) {
+	at, err := t.ApparentTemperature()
+	if err != nil {
+		return nil, err
+	}
+	meanOutdoor := outdoor.Mean()
+	return Celsius(at.Celsius + (meanOutdoor.Celsius - 20)), nil
+}
+
 // Net calculates the Normal Effective Temperature from Missenard (1993) equation.
 func (t *Thermal) Net() (*Temperature, error) {
 	if t.options.RelativeHumidity == nil {
